@@ -443,7 +443,13 @@ local function FillIcon(f, data, isPrimary)
     if PRIO.db.showCooldown then
         if isPrimary then
             -- Match the real cast time while casting; otherwise the GCD sweep.
-            if not API.ApplyCastSwipe(f.cd) then API.ApplyGCDSwipe(f.cd) end
+            -- Clippable filler channels (e.g. Mind Flay) drop the channel swipe when a
+            -- higher-priority spell takes slot 1 so the player sees to cancel immediately.
+            if data.clipChannel then
+                API.ApplyGCDSwipe(f.cd)
+            elseif not API.ApplyCastSwipe(f.cd) then
+                API.ApplyGCDSwipe(f.cd)
+            end
         else
             API.ApplyCooldownSwipe(f.cd, data.id)
         end

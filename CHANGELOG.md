@@ -1,5 +1,18 @@
 # PRIO Changelog
 
+## 1.5.0
+**New spec: Shadow Priest (Archon).** Includes single-target and AoE (2+ targets) default lists, pre-combat reminders (Shadowform and Power Word: Fortitude), and the Archon opener.
+- **Insanity stays clean:** Insanity can't be read in combat, so Shadow Word: Madness uses the game's own "can you afford it" check. No drifting estimates needed.
+- **Overrides and procs:** Voidform automatically follows into Void Volley, Mind Flay follows into Mind Flay: Insanity (gated on Shadow Word: Madness being up), and Shadow Word: Death lights up on its execute glow below 20%.
+- **Mind Flay clipping:** When something higher priority comes up while you're channeling plain Mind Flay, PRIO drops the channel swipe and flashes the icon so you know to clip it right away. Mind Flay: Insanity is never clipped.
+- **Smarter queue look-ahead:** The queue looks ahead for Tentacle Slam (15s, 2 charges), Mind Blast (haste-scaled), Shadow Word: Death (10s), and expiring DoTs (including Shadow Word: Madness, automatically adjusting between 6s and 12s when Distorted Reality is talented). AoE banks one Tentacle Slam charge for the next pack.
+- **Track in your Cooldown Manager:** Vampiric Touch, Shadow Word: Pain, Shadow Word: Madness, Voidform, and Mind Flay: Insanity (plus Resonant Energy optionally). The setup checklist lists them.
+
+**Blood Death Knight improvements (since 1.4.0)**
+- **Time-aware look-ahead:** Queued slots judge runes, charges, and cooldowns at the time each slot will actually happen, and when nothing is castable yet, slot 1 shows the first ability coming up dimmed instead of going blank.
+- **Bone Shield count from max health:** Reads your exact Bone Shield stack count from Foul Bulwark max-health steps, plus new "Bone Shield lost (5s)" pressure conditions.
+- **Blood Boil charges & new conditions:** Tracks Blood Boil charges with new "At max charges" and "Recharging" conditions, adds "Blizzard suggests" (`C_AssistedCombat`), low-health cues (screen flash and Combat Audio Alerts pulse), and optional Audio Assist Runic Power line tracking (`/prio resourcedebug`). Death Pact is now in the ability picker.
+
 ## 1.4.0
 **New spec: Blood Death Knight, PRIO's first tank.** It covers both hero trees, San'layn and Deathbringer, and picks the right one from your talents.
 - **San'layn:** one list for single target and AoE. Dancing Rune Weapon opens with Blood Boil, and Death and Decay goes out on Crimson Scourge procs. Vampiric Blood is used on cooldown, since Red Thirst brings it back quickly. Death Strike goes out whenever you can afford it, and Bone Shield is kept at 5+ stacks.

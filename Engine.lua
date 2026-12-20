@@ -790,7 +790,18 @@ local function EvalClause(cl, S, selfSid)
         if not API.IsTracked(sid) then return true end
         local a = API.IsAuraActive(sid)
         if a == false or a == nil then return true end
-        return API.InPandemic(sid) == true
+        if API.InPandemic(sid) == true then return true end
+        -- Time-aware look-ahead (queued slots only): if the spec models this aura's
+        -- duration via auraDurations, check whether it will hit its 30% pandemic window
+        -- by sim.t seconds from now so expiring DoTs show up in the queue ahead of time.
+        if S._slot and S._slot > 1 and S._simT and S._simT > 0 and spec and spec.timeAwareQueue then
+            local rem = Engine:AuraRemaining(sid)
+            local dur = Engine.P and Engine.P.auraDur and Engine.P.auraDur[sid]
+            if rem ~= nil and dur and dur > 0 and (rem - S._simT) <= (dur * 0.3) then
+                return true
+            end
+        end
+        return false
     -- Buff stack thresholds (secret-safe via the Cooldown Viewer). Unreadable/untracked
     -- reads as 0 stacks -> below any min, within any max.
     elseif (t == "stacksMin" or t == "stacksMax" or t == "stacksEq")
@@ -1353,6 +1364,8 @@ PRIO:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
                 local asid = g.spell or spellID
                 -- max: a fresh grant refreshes UP; a shorter overlapping grant never shortens.
                 Engine.P.auraExpire[asid] = math.max(Engine.P.auraExpire[asid] or 0, GetTime() + dur)
+                Engine.P.auraDur = Engine.P.auraDur or {}
+                Engine.P.auraDur[asid] = dur
             end
         end
     end
@@ -3247,6 +3260,7 @@ function Engine:Evaluate()
     -- usable" for the duration -- so we relax the usable gate below and predict the
     -- next actions from cooldowns + conditions instead of collapsing to the filler.
     local castingNow = false
+    local clipChannelSid = nil
     if PRIO.db.advanceWhileCasting ~= false then
         local castKey, castSid = self:InFlightCast()
         if castKey and castSid then
@@ -3258,7 +3272,12 @@ function Engine:Evaluate()
             -- here double-spent it, starved every spender in the look-ahead, and left Tiger
             -- Palm as the only candidate (the "TP, TP, TP" queue). A hard CAST pays on
             -- completion, so its cost is still folded in.
-            local isChannel = UnitChannelInfo and UnitChannelInfo("player") ~= nil
+            local chanSid
+            if UnitChannelInfo then _, _, _, _, _, _, _, chanSid = UnitChannelInfo("player") end
+            local isChannel = chanSid ~= nil
+            if isChannel and spec.clippableChannels and spec.clippableChannels[chanSid] then
+                clipChannelSid = chanSid
+            end
             if not isChannel then
                 ApplyResourceDelta(sim, castKey, castSid, S)
                 ApplyEnergy(sim, castKey)
@@ -3373,17 +3392,16 @@ function Engine:Evaluate()
             --   nil   -> the game hid the flag: fall back to the predicted-resource gate
             --            (below) so we never spam a spender we can't afford.
             local ip = API.InsufficientPower(sid)
-            if timeQueued then
+            local hasResModel = S.maelstromReadable or spec.maelstromGen or spec.resourceAnchors or spec.ResourceDelta
+            if timeQueued and hasResModel then
                 -- A queued slot is in the FUTURE: the live flag describes now, before the picks
                 -- ahead of it spent or built anything. Judge it on the simulated resource
                 -- (anchored to the live flag at the start, then advanced per pick).
                 local cost = ResourceCost(idToKey[sid], sid, S)
                 if cost and cost > 0 and (S.maelstrom == nil or S.maelstrom < cost) then ready = false end
-            elseif ip == true and not QueuedLike() then
-                -- Live flag = "can I press it NOW": it governs the primary only. A queued slot is
-                -- 1-2 GCDs out, so it defers to the SIMULATED resource below (builders queued ahead
-                -- of it count; Energy regen is credited per slot). Otherwise a starved moment
-                -- (Chi 0, Energy < 55) emptied the whole strip.
+            elseif ip == true and (not QueuedLike() or not hasResModel) then
+                -- Live flag = "can I press it NOW": governs slot 1, and also queued slots when
+                -- the spec does not simulate this resource (e.g. Shadow Insanity).
                 ready = false
             elseif (ip == nil or ip == true) and (API.HasPowerCost(sid) or spec.ResourceCost) then
                 local cost = ResourceCost(idToKey[sid], sid, S)
@@ -3498,6 +3516,7 @@ function Engine:Evaluate()
     for slot = startSlot, want do
         curSlot = slot
         S._slot = slot
+        S._simT = sim.t or 0
         S.mote        = sim.mote and true or false
         S.skStacks    = sim.sk or 0
         S.maelstrom   = sim.resource or S.maelstrom
@@ -3587,6 +3606,12 @@ function Engine:Evaluate()
         local fkey = idToKey[pick.sid]
         local fcond = spec.flash and fkey and spec.flash[fkey]
         picks[slot].flash = fcond and PRIO.Cond.Eval(fcond, S, pick.sid) or false
+        -- Clippable filler channel (e.g. plain Mind Flay): when something higher-priority
+        -- claims slot 1 mid-channel, flag it so Display drops the channel swipe and flashes.
+        if slot == 1 and clipChannelSid and pick.sid ~= clipChannelSid then
+            picks[slot].clipChannel = true
+            picks[slot].flash = true
+        end
         -- Can't afford it right now? The game's insufficient-power flag reads clean even
         -- when the resource bar is secret (Focus/Maelstrom). Flag it so the display can
         -- desaturate the icon -- shown but dimmed until you have the resource.

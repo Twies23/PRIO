@@ -11,6 +11,12 @@ PRIO.Changelog = Changelog
 
 -- Newest first. { version, { line, line, ... } }
 local ENTRIES = {
+    { "1.5.0", {
+        "New spec: Shadow Priest (Archon) with single-target and AoE (2+ targets) lists, opener, and Shadowform / Fortitude pre-combat checks. AoE banks a Tentacle Slam charge for the next pack.",
+        "Shadow Priest reads: Shadow Word: Madness uses the game's clean 'can you afford it' check (no Insanity estimate needed), Voidform follows into Void Volley, Mind Flay follows into Mind Flay: Insanity, and Shadow Word: Death fires on its <20% execute glow.",
+        "Shadow Mind Flay clipping & look-ahead: drops the channel swipe and flashes when something higher priority comes up during plain Mind Flay (never Mind Flay: Insanity), and looks ahead for Tentacle Slam (15s), Mind Blast (hasted), Shadow Word: Death (10s), and expiring DoTs (auto-detects Distorted Reality 6s/12s).",
+        "Blood Death Knight: time-aware look-ahead, exact Bone Shield count from max-health steps, Blood Boil charge tracking ('At max charges' / 'Recharging'), low-health and Audio Assist Runic Power conditions (/prio resourcedebug), 'Blizzard suggests' condition, and Death Pact in the ability picker.",
+    } },
     { "1.4.0", {
         "New spec: Blood Death Knight (San'layn and Deathbringer), PRIO's first tank. San'layn: one ST/AoE list -- Dancing Rune Weapon with Blood Boil on entry, Crimson Scourge Death and Decay, Vampiric Blood on cooldown (Red Thirst brings it back quickly), Death Strike whenever affordable, Bone Shield kept at 5+. Big defensives and 'Death Strike to stay alive' stay yours -- health can't be read in combat.",
         "Blood setup: track Bone Shield, Ossuary, Dancing Rune Weapon, Death and Decay, Crimson Scourge and Vampiric Blood in your Cooldown Manager. Ossuary is how PRIO knows Bone Shield is below 5 -- the stack number can't be read.",
