@@ -380,8 +380,16 @@ function UI.OpenMenu(anchor, options, onPick, width)
     local W = width or math.max(anchor:GetWidth(), 120)
     local RH, y = 22, 2
     for _, o in ipairs(options) do
+        if o.header and y > 2 then y = y + 6 end   -- gap above every section but the first
         local b = CreateFrame("Button", nil, menuContent)
         b:SetSize(W - 10, RH); b:SetPoint("TOPLEFT", 0, -y); y = y + RH
+        if o.header then
+            -- Section label: not clickable.
+            local fs = UI.Font(b, 10.5, C.faint); fs:SetPoint("LEFT", 6, -2)
+            fs:SetText(tostring(o.text):upper())
+            b:EnableMouse(false)
+            menu.buttons[#menu.buttons + 1] = b
+        else
         local hl = UI.Solid(b, "BACKGROUND", C.accent, 0.16); hl:SetAllPoints(); hl:Hide()
         b:SetScript("OnEnter", function() hl:Show() end)
         b:SetScript("OnLeave", function() hl:Hide() end)
@@ -394,6 +402,7 @@ function UI.OpenMenu(anchor, options, onPick, width)
         fs:SetPoint("RIGHT", -4, 0); fs:SetJustifyH("LEFT"); fs:SetWordWrap(false); fs:SetText(o.text)
         b:SetScript("OnClick", function() menu:Hide(); onPick(o.value) end)
         menu.buttons[#menu.buttons + 1] = b
+        end
     end
 
     local visH = math.min(y + 2, MENU_MAXH)
@@ -433,7 +442,7 @@ function UI.Dropdown(parent, width, options, get, set, onChange)
     end
     dd.Update = function() fs:SetText(labelFor(get())) end
     dd:SetScript("OnClick", function()
-        UI.OpenMenu(dd, options, function(v) set(v); dd.Update(); if onChange then onChange() end end, width)
+        UI.OpenMenu(dd, options, function(v) set(v); dd.Update(); if onChange then onChange() end end, dd.menuWidth or width)
     end)
     dd.Update()
     return dd

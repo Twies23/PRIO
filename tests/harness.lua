@@ -127,6 +127,18 @@ function API.AuraStackSource(id)
     if n ~= nil then return n, "cdm" end          -- simulate a clean CDM read
     return nil, nil
 end
+function API.MaxHealth() return S.maxHealth end   -- clean max health (nil = unreadable)
+function API.AssistNext() return S.assist end       -- Blizzard's Assisted Combat suggestion (nil = off/secret)
+function API.LowHealthWarning() return S.lowHealth end
+function API.HealthPulse() return S.healthPulse end
+function API.HealthPulsePercent() return S.healthPulsePct end
+function API.HealthPulseHook() return true end
+-- Audio Assist power lines: S.powerLineT = "Every N%" (nil unreadable, 0 off). Tests cross a
+-- line with H.crossLine() (what the hooked CheckShouldAnnouncePercent call does in game).
+function API.PowerLineThreshold() return S.powerLineT end
+function API.PowerLineHook(listener) if listener then H.powerLineListener = listener end; return true end
+function H.crossLine(pt) if H.powerLineListener then H.powerLineListener(pt or 6, S.now) end end
+function API.AssistSuggests(id) if S.assist == nil then return nil end; return S.assist == id end
 function API.SpellGlowing(id) local v = S.glows[id]; if v == nil then return nil end; return v and true or false end
 function API.IconCount(id) local v = S.iconCount and S.iconCount[id]; if v == nil then return nil, "secret" end; return v, "text" end
 function API.AuraRemaining(id) return nil end          -- secret in "combat"; use predicted

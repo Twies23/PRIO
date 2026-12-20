@@ -356,6 +356,140 @@ StaticPopupDialogs["PRIO_PANDEMIC_TIP"] = {
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 
+--------------------------------------------------------------------------------
+-- Probe log window: a small movable box that probes append to, so long output can be
+-- selected and copied (chat can't). Color codes are stripped. Keeps the last 500 lines.
+-- PRIO:ProbeLog(line) appends (and opens the window); /prio log toggles it.
+--------------------------------------------------------------------------------
+local probeLines, probeWin = {}, nil
+local function ProbeWindow()
+    if probeWin then return probeWin end
+    local f = CreateFrame("Frame", "PRIOProbeLog", UIParent, "BackdropTemplate")
+    f:SetSize(620, 320); f:SetPoint("CENTER", 0, 120)
+    f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
+    f:SetMovable(true); f:SetResizable(true); f:EnableMouse(true)
+    if f.SetResizeBounds then f:SetResizeBounds(360, 160) end
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    f:SetBackdropColor(0.05, 0.06, 0.08, 0.94); f:SetBackdropBorderColor(0.25, 0.3, 0.36, 1)
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 10, -8); title:SetText("PRIO probe log")
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 2, 2)
+    local function btn(label, x, fn)
+        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        b:SetSize(80, 20); b:SetPoint("TOPRIGHT", x, -6); b:SetText(label); b:SetScript("OnClick", fn)
+        return b
+    end
+    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 10, -32); scroll:SetPoint("BOTTOMRIGHT", -30, 22)
+    local eb = CreateFrame("EditBox", nil, scroll)
+    eb:SetMultiLine(true); eb:SetAutoFocus(false); eb:SetFontObject(ChatFontNormal)
+    eb:SetMaxLetters(0)                              -- no length cap (default can truncate)
+    eb:EnableMouse(true); eb:SetTextInsets(2, 2, 2, 2)
+    eb:SetSize(570, 260)                             -- a multi-line scroll child needs a real size
+    eb:SetScript("OnEscapePressed", eb.ClearFocus)
+    eb:SetScript("OnTextChanged", function(self) self:SetHeight(math.max(260, self:GetHeight())) end)
+    scroll:SetScrollChild(eb)
+    scroll:SetScript("OnSizeChanged", function(_, w) eb:SetWidth(math.max(100, w)) end)
+    f.eb, f.scroll = eb, scroll
+    btn("Select all", -30, function() eb:SetFocus(); eb:HighlightText() end)
+    btn("Clear", -114, function() wipe(probeLines); eb:SetText("") end)
+    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("BOTTOMLEFT", 10, 6)
+    hint:SetText("Select all, then Ctrl+C. Drag to move; drag the corner to resize.")
+    local grip = CreateFrame("Button", nil, f)
+    grip:SetSize(14, 14); grip:SetPoint("BOTTOMRIGHT", -2, 2)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
+    grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing() end)
+    probeWin = f
+    return f
+end
+
+local function stripCodes(t)
+    return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+function PRIO:ProbeLog(line)
+    probeLines[#probeLines + 1] = ("%s  %s"):format(date("%H:%M:%S"), stripCodes(line))
+    while #probeLines > 500 do table.remove(probeLines, 1) end
+    local ok, f = pcall(ProbeWindow)
+    if not ok or not f then
+        -- Window failed to build: say why once, and keep the probe visible in chat.
+        if not PRIO._probeWinErr then
+            PRIO._probeWinErr = true
+            print("|cffe0685aPRIO probe log window failed:|r " .. tostring(f))
+        end
+        print(line)
+        return
+    end
+    if not f:IsShown() then f:Show() end
+    if f.eb:HasFocus() then return end            -- don't yank the text out from under a copy
+    f.eb:SetText(table.concat(probeLines, "\n"))
+    C_Timer.After(0, function() f.scroll:SetVerticalScroll(f.scroll:GetVerticalScrollRange()) end)
+end
+
+-- /prio audiosetup [N]: set Audio Assist "Say Your Runic Power" to Every N% (default 30: a
+-- line at 87.5 RP, the Death Strike point). Blizzard's setting name isn't documented, so find
+-- it: among the console variables whose name mentions audio/power, the one whose value x10
+-- equals the threshold the alert manager reports right now. Then set it and read it back.
+function PRIO:AudioSetup(target)
+    local API = PRIO.API
+    local RP = (Enum and Enum.PowerType and Enum.PowerType.RunicPower) or 6
+    local tag = "|cff0cd29fPRIO|r audio setup: "
+    if InCombatLockdown() then print(tag .. "leave combat first."); return end
+    if target < 10 or target > 100 or target % 10 ~= 0 then print(tag .. "use 10, 20, ... 100."); return end
+    local cur = API.PowerLineThreshold and API.PowerLineThreshold(RP)
+    if cur == nil then print(tag .. "|cffe0685aAudio Assist isn't loaded|r (Options > Accessibility > Audio Assist)."); return end
+    if cur == 0 then
+        print(tag .. "|cffe0a03aturn on|r Options > Accessibility > Audio Assist > |cffffd200Say Your Runic Power|r first (volume 0 is fine), then run this again.")
+        return
+    end
+    if cur == target then print(tag .. ("already Every %d%% -- nothing to do."):format(target)); return end
+    local cmds
+    if C_Console and C_Console.GetAllCommands then cmds = C_Console.GetAllCommands()
+    elseif ConsoleGetAllCommands then cmds = ConsoleGetAllCommands() end
+    if type(cmds) ~= "table" then print(tag .. "|cffe0685acan't list game settings|r -- set it by hand: Every " .. target .. "%."); return end
+    local hits, related = {}, {}
+    for _, c in ipairs(cmds) do
+        local name = c.command or c.name
+        local ln = type(name) == "string" and name:lower() or ""
+        if ln ~= "" and (ln:find("audio") or ln:find("caa") or ln:find("alert")) and (ln:find("power") or ln:find("threshold") or ln:find("percent")) then
+            local okv, raw = pcall(GetCVar, name)
+            local v = okv and tonumber(raw) or nil
+            related[#related + 1] = name .. "=" .. tostring(v)
+            if v and v * 10 == cur then hits[#hits + 1] = name end
+        end
+    end
+    if #hits ~= 1 then
+        print(tag .. ("|cffe0685acouldn't pick the setting|r (%d matches). Set Every %d%% by hand; candidates: %s")
+            :format(#hits, target, #related > 0 and table.concat(related, ", ") or "none"))
+        return
+    end
+    SetCVar(hits[1], target / 10)
+    local now = API.PowerLineThreshold(RP)
+    if now == target then
+        print(tag .. ("|cff0cd29fdone|r -- Say Your Runic Power is now Every %d%% (%s). Lines: %s RP."):format(target, hits[1],
+            (function()
+                local L = PRIO.Engine and PRIO.Engine.ResourceLines and PRIO.Engine.ResourceLines(target, API.PowerMax(RP) or 125)
+                local t = {}
+                for _, x in ipairs(L or {}) do if x > 0 then t[#t + 1] = ("%g"):format(x) end end
+                return #t > 0 and table.concat(t, " / ") or "?"
+            end)()))
+    else
+        print(tag .. ("|cffe0a03aset %s=%d but the alert still reports %s|r -- check Audio Assist by hand."):format(hits[1], target / 10, tostring(now)))
+    end
+end
+
+function PRIO:ToggleProbeLog()
+    local f = ProbeWindow()
+    if f:IsShown() then f:Hide() else
+        f.eb:SetText(table.concat(probeLines, "\n")); f:Show()
+    end
+end
+
 function PRIO:MaybeShowPandemicTip()
     if self._pandemicTipTried then return end            -- at most once per session
     if not (self.db and not self.db.pandemicTipSeen) then return end
@@ -688,7 +822,7 @@ SlashCmdList.PRIO = function(msg)
         if PRIO.Changelog then PRIO.Changelog:Toggle() end
     elseif msg == "export" then
         if PRIO.Options then PRIO.Options:ExportCurrent() end
-    elseif msg:match("^aura") and msg ~= "auras" then
+    elseif msg:match("^aura") and msg ~= "auras" and msg ~= "aurawatch" then
         -- /prio aura [spellID ...] -- dump what the Cooldown Manager frames actually expose
         -- for an aura. With no ids, probes the current spec's gated auras.
         local API = PRIO.API
@@ -713,6 +847,521 @@ SlashCmdList.PRIO = function(msg)
                 else print(("  |cffe0685a%d: probe failed:|r %s"):format(id, tostring(lines))) end
             end
         end
+    elseif msg == "health" then
+        -- Player health probe: which carrier (if any) reads clean in combat? Run it out of
+        -- combat (all should read), then IN combat via a macro: /prio health
+        local API = PRIO.API
+        print(("|cff0cd29fPRIO|r player health probe (%s):")
+            :format(InCombatLockdown() and "|cff0cd29fIN COMBAT|r" or "|cffe0a03aout of combat|r"))
+        local ok, rows = pcall(API.PlayerHealthProbe)
+        if not ok then print("  |cffe0685aprobe failed:|r " .. tostring(rows)); return end
+        for _, r in ipairs(rows) do
+            local v = r[2] == "SECRET" and "|cffe0685aSECRET|r" or r[2]
+            print(("  %-34s %s%s"):format(r[1], v,
+                r[3] and ("  |cff0cd29f-> %.1f%%|r"):format(r[3]) or ""))
+        end
+    elseif msg == "aurawatch" then
+        -- Does Bone Shield's aura UPDATE fire on every charge gained / lost? Logs each player
+        -- UNIT_AURA next to the max-health change (Foul Bulwark: 1% per charge = ground truth),
+        -- whether Bone Shield's instance id is in the update, and the CDM frame's state.
+        local API = PRIO.API
+        local BS = 195181
+        if not PRIO._auraLogger then
+            local f = CreateFrame("Frame")
+            local function fmt(v)
+                if v == nil then return "nil" end
+                if API.IsSecret(v) then return "|cffe0685aSECRET|r" end
+                return tostring(v)
+            end
+            local function bsInstance()
+                local fn = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+                if not fn then return nil end
+                local ok, d = pcall(fn, BS)
+                if not ok or d == nil then return nil end
+                if API.IsSecret(d) then return "secret-data" end
+                local okI, id = pcall(function() return d.auraInstanceID end)
+                return okI and id or nil
+            end
+            local function listHas(list, id)
+                if list == nil then return "nil" end
+                if API.IsSecret(list) then return "SECRET" end
+                if id == nil or API.IsSecret(id) or type(id) ~= "number" then
+                    local okN, n = pcall(function() return #list end)
+                    return okN and ("n=" .. fmt(n)) or "?"
+                end
+                local okL, hit = pcall(function()
+                    for _, v in ipairs(list) do
+                        local x = (type(v) == "table") and v.auraInstanceID or v
+                        if x == id then return true end
+                    end
+                    return false
+                end)
+                local okN, n = pcall(function() return #list end)
+                return (okL and (hit and "|cff0cd29fBS|r" or "-") or "cmp-secret") .. "/" .. (okN and fmt(n) or "?")
+            end
+            f.t0 = GetTime()
+            f:SetScript("OnEvent", function(self, event, unit, info)
+                if not self.armed then return end
+                if event == "UNIT_MAXHEALTH" then
+                    if unit ~= "player" then return end
+                    local m = API.MaxHealth and API.MaxHealth()
+                    local d = (m and self.lastMax) and (m - self.lastMax) or 0
+                    local pct = (m and self.lastMax and self.lastMax > 0) and (d / self.lastMax * 100) or 0
+                    PRIO:ProbeLog(("   |cffc79c6eMAXHP|r %s  (%+d, %+.2f%%)  @%.2f"):format(tostring(m), d, pct, GetTime() - self.t0))
+                    self.lastMax = m
+                    return
+                end
+                if unit ~= "player" then return end
+                if not self.bsID or self.bsID == "secret-data" then self.bsID = bsInstance() end
+                local full = info and info.isFullUpdate
+                local hc = PRIO.Engine and PRIO.Engine.HealthStacks and PRIO.Engine:HealthStacks(BS)
+                PRIO:ProbeLog(("UNIT_AURA @%.2f full=%s  added=%s  updated=%s  removed=%s  BSid=%s  count(maxHP)=%s %s"):format(
+                    GetTime() - self.t0, fmt(full),
+                    listHas(info and info.addedAuras, self.bsID),
+                    listHas(info and info.updatedAuraInstanceIDs, self.bsID),
+                    listHas(info and info.removedAuraInstanceIDs, self.bsID),
+                    fmt(self.bsID), tostring(hc),
+                    InCombatLockdown() and "|cff0cd29f[combat]|r" or "|cffe0a03a[ooc]|r"))
+            end)
+            f:RegisterEvent("UNIT_AURA")
+            f:RegisterEvent("UNIT_MAXHEALTH")
+            PRIO._auraLogger = f
+        end
+        local f = PRIO._auraLogger
+        f.armed = not f.armed; f.t0 = GetTime(); f.bsID = nil
+        f.lastMax = API.MaxHealth and API.MaxHealth()
+        if f.armed then PRIO:ProbeLog("---- aura watch ARMED ----") else PRIO:ProbeLog("---- aura watch off ----") end
+        print("|cff0cd29fPRIO|r aura watch: " .. (f.armed
+            and "|cff0cd29fARMED|r -- logging to the PRIO probe log window; /prio aurawatch to stop"
+            or "off"))
+    elseif msg == "ttswatch" then
+        -- AUDIO ASSIST probe. Combat Audio Alerts (12.x) can speak your health at a % threshold.
+        -- If that speech goes through Lua we can see WHEN it fires (and maybe what it says), which
+        -- would be a clean "you just crossed X% health" signal. Logs to the probe window:
+        --   * every C_VoiceChat.SpeakText call (text / secret?),
+        --   * TTS playback start / finish events,
+        --   * calls into any C_CombatAudioAlert* namespace function,
+        -- and on arming, dumps what audio-alert globals / addons exist.
+        local API = PRIO.API
+        local function fmt(v)
+            if v == nil then return "nil" end
+            if API.IsSecret(v) then return "SECRET" end
+            if type(v) == "number" then return ("%.2f"):format(v) end
+            return tostring(v)
+        end
+        local function stamp(f) return ("@%.2f %s"):format(GetTime() - f.t0, InCombatLockdown() and "[combat]" or "[ooc]") end
+        if not PRIO._ttsLogger then
+            local f = CreateFrame("Frame")
+            PRIO._ttsLogger = f
+            f:SetScript("OnEvent", function(self, event, ...)
+                if not self.armed then return end
+                local parts = {}
+                for i = 1, select("#", ...) do parts[#parts + 1] = fmt((select(i, ...))) end
+                PRIO:ProbeLog(("%s  %s  %s"):format(event, table.concat(parts, ","), stamp(self)))
+            end)
+            for _, ev in ipairs({ "VOICE_CHAT_TTS_PLAYBACK_STARTED", "VOICE_CHAT_TTS_PLAYBACK_FINISHED",
+                "VOICE_CHAT_TTS_PLAYBACK_FAILED", "VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE" }) do
+                pcall(f.RegisterEvent, f, ev)
+            end
+            local function hookTable(tblName, tbl)
+                for k, v in pairs(tbl) do
+                    if type(v) == "function" then
+                        pcall(hooksecurefunc, tbl, k, function(...)
+                            if not f.armed then return end
+                            local parts = {}
+                            for i = 1, math.min(select("#", ...), 6) do parts[#parts + 1] = fmt((select(i, ...))) end
+                            PRIO:ProbeLog(("%s.%s(%s)  %s"):format(tblName, k, table.concat(parts, ", "), stamp(f)))
+                        end)
+                    end
+                end
+            end
+            if C_VoiceChat and C_VoiceChat.SpeakText then
+                pcall(hooksecurefunc, C_VoiceChat, "SpeakText", function(voiceID, text, dest, rate, volume)
+                    if not f.armed then return end
+                    PRIO:ProbeLog(("SpeakText  text=%s  dest=%s  %s"):format(fmt(text), fmt(dest), stamp(f)))
+                end)
+            end
+            f.hookTable = hookTable
+        end
+        local f = PRIO._ttsLogger
+        f.armed = not f.armed; f.t0 = GetTime()
+        if f.armed then
+            PRIO:ProbeLog("---- tts watch ARMED ----")
+            -- what audio-alert APIs exist? hook any new namespaces we find (once each)
+            f.hooked = f.hooked or {}
+            local found = {}
+            for name, v in pairs(_G) do
+                if type(name) == "string" and (name:find("AudioAlert") or name:find("CombatAudio") or name:find("AudioAssist")) then
+                    found[#found + 1] = name .. "(" .. type(v) .. ")"
+                    if type(v) == "table" and name:find("^C_") and not f.hooked[name] then
+                        f.hooked[name] = true
+                        local keys = {}
+                        for k, fn in pairs(v) do if type(fn) == "function" then keys[#keys + 1] = k end end
+                        table.sort(keys)
+                        PRIO:ProbeLog(name .. " functions: " .. table.concat(keys, ", "))
+                        f.hookTable(name, v)
+                    end
+                end
+            end
+            table.sort(found)
+            PRIO:ProbeLog("audio-alert globals: " .. (#found > 0 and table.concat(found, ", ") or "none"))
+            -- The manager is LUA: hook its methods (on the live instance) so we see WHICH alert
+            -- fires (health vs resource vs target), even when the spoken numbers are secret.
+            -- Also dump the constants/enums so GetSpecSetting(0)/(1) can be decoded.
+            local function dumpTable(label, t, depth)
+                if type(t) ~= "table" then return end
+                local keys = {}
+                for k in pairs(t) do keys[#keys + 1] = tostring(k) end
+                table.sort(keys)
+                for _, k in ipairs(keys) do
+                    local v = t[k]; if v == nil then v = t[tonumber(k)] end
+                    if type(v) == "table" and depth > 0 then
+                        dumpTable(label .. "." .. k, v, depth - 1)
+                    elseif type(v) ~= "function" then
+                        PRIO:ProbeLog(("  %s.%s = %s"):format(label, k, fmt(v)))
+                    end
+                end
+            end
+            if not f.constDumped then
+                f.constDumped = true
+                pcall(dumpTable, "CombatAudioAlertConstants", CombatAudioAlertConstants, 2)
+                if Enum then
+                    for en, et in pairs(Enum) do
+                        if type(en) == "string" and en:find("CombatAudio") then pcall(dumpTable, "Enum." .. en, et, 0) end
+                    end
+                end
+            end
+            local mgr = CombatAudioAlertManager
+            if type(mgr) == "table" and not f.hooked.manager then
+                f.hooked.manager = true
+                local names, seen = {}, {}
+                local function collect(t)
+                    for k, v in pairs(t) do
+                        if type(k) == "string" and type(v) == "function" and not seen[k] then seen[k] = true; names[#names + 1] = k end
+                    end
+                end
+                collect(mgr)
+                if type(CombatAudioAlertManagerMixin) == "table" then collect(CombatAudioAlertManagerMixin) end
+                table.sort(names)
+                PRIO:ProbeLog("CombatAudioAlertManager methods: " .. table.concat(names, ", "))
+                local noisy = { OnUpdate = true, OnEvent = false }
+                for _, k in ipairs(names) do
+                    if not noisy[k] and type(mgr[k]) == "function" then
+                        pcall(hooksecurefunc, mgr, k, function(self, ...)
+                            if not f.armed then return end
+                            -- skip other units (nameplates / target spam): player + power only
+                            local a1 = ...
+                            if type(a1) == "string" and a1 ~= "player" and not a1:find("^[A-Z_]+$") then return end
+                            if k == "IsWatchingUnitHealth" or k == "ShouldConsiderUnitHealth" or k == "IsSayPartyHealthEnabled"
+                                or k == "IsInPartyHealthMode" or k == "CancelHealthPulseSampleTimer" or k == "IsWatchingPowerToken" then return end
+                            -- after an update, show what the manager STORED (raw % and last announced %)
+                            if k == "ProcessPlayerPowerUpdate" or k == "ProcessUnitHealthChange" then
+                                local raw, ann
+                                if k == "ProcessPlayerPowerUpdate" then
+                                    local pt = Enum and Enum.PowerType and Enum.PowerType[a1] or 6
+                                    raw = self.lastPlayerPowerPercent and self.lastPlayerPowerPercent[pt]
+                                    ann = self.lastPlayerPowerAnnouncePercent and self.lastPlayerPowerAnnouncePercent[pt]
+                                else
+                                    raw = self.lastUnitHealthPercent and self.lastUnitHealthPercent[a1]
+                                    ann = self.lastUnitHealthAnnouncePercent and self.lastUnitHealthAnnouncePercent[a1]
+                                end
+                                PRIO:ProbeLog(("MGR:%s(%s)  stored raw=%s announced=%s  %s"):format(k, fmt(a1), fmt(raw), fmt(ann), stamp(f)))
+                                return
+                            end
+                            local parts = {}
+                            for i = 1, math.min(select("#", ...), 5) do parts[#parts + 1] = fmt((select(i, ...))) end
+                            PRIO:ProbeLog(("MGR:%s(%s)  %s"):format(k, table.concat(parts, ", "), stamp(f)))
+                        end)
+                    end
+                end
+            end
+            if C_AddOns and C_AddOns.GetNumAddOns then
+                local addons = {}
+                for i = 1, C_AddOns.GetNumAddOns() do
+                    local name = C_AddOns.GetAddOnInfo(i)
+                    if name and (name:find("Audio") or name:find("TextToSpeech") or name:find("Accessib")) then
+                        addons[#addons + 1] = name .. (C_AddOns.IsAddOnLoaded(name) and "(loaded)" or "")
+                    end
+                end
+                PRIO:ProbeLog("audio addons: " .. (#addons > 0 and table.concat(addons, ", ") or "none listed"))
+            end
+        else
+            PRIO:ProbeLog("---- tts watch off ----")
+        end
+        print("|cff0cd29fPRIO|r tts watch: " .. (f.armed
+            and "|cff0cd29fARMED|r -- turn on the health audio alert, drop below its %, then /prio ttswatch"
+            or "off"))
+    elseif msg == "lowhpwatch" then
+        -- LOW HEALTH probe. Health is secret, but Blizzard's own UI still reacts to it. Logs
+        -- (to the probe log window) every change of:
+        --   * COMBAT_TEXT_UPDATE types (the "Low Health" floating text = HEALTH_LOW),
+        --   * LowHealthFrame shown / alpha (the red screen-edge warning),
+        --   * the Player Frame / Personal Resource health bar COLOR,
+        -- each next to the time, so we can see which (if any) flips when you get low.
+        local API = PRIO.API
+        local function fmt(v)
+            if v == nil then return "nil" end
+            if API.IsSecret(v) then return "SECRET" end
+            if type(v) == "number" then return ("%.2f"):format(v) end
+            return tostring(v)
+        end
+        local function barColor(bar)
+            if not (bar and bar.GetStatusBarColor) then return "no bar" end
+            local ok, r, g, b = pcall(bar.GetStatusBarColor, bar)
+            if not ok then return "threw" end
+            return fmt(r) .. "," .. fmt(g) .. "," .. fmt(b)
+        end
+        local function bars()
+            local pf = PlayerFrame
+            local hb = pf and pf.PlayerFrameContent and pf.PlayerFrameContent.PlayerFrameContentMain
+                and pf.PlayerFrameContent.PlayerFrameContentMain.HealthBarsContainer
+                and pf.PlayerFrameContent.PlayerFrameContentMain.HealthBarsContainer.HealthBar
+            local prd = PersonalResourceDisplayFrame
+            local pb = prd and ((prd.HealthBarsContainer and (prd.HealthBarsContainer.healthBar or prd.HealthBarsContainer.HealthBar))
+                or prd.healthbar or prd.HealthBar)
+            return hb, pb
+        end
+        local function snapshot()
+            local lh = LowHealthFrame
+            local shown, alpha = "no frame", ""
+            if lh then
+                local okS, s = pcall(lh.IsShown, lh); shown = okS and fmt(s) or "threw"
+                local okA, a = pcall(lh.GetAlpha, lh); alpha = okA and fmt(a) or "threw"
+            end
+            local hb, pb = bars()
+            return ("LowHealthFrame=%s/%s  PlayerBar=%s  PRDBar=%s"):format(shown, alpha, barColor(hb), barColor(pb))
+        end
+        if not PRIO._lowHpLogger then
+            local f = CreateFrame("Frame")
+            f:SetScript("OnEvent", function(self, event, a1, a2)
+                if not self.armed then return end
+                if event == "COMBAT_TEXT_UPDATE" then
+                    PRIO:ProbeLog(("COMBAT_TEXT_UPDATE  type=%s  arg2=%s  @%.2f"):format(fmt(a1), fmt(a2), GetTime() - self.t0))
+                end
+            end)
+            f:RegisterEvent("COMBAT_TEXT_UPDATE")
+            f:SetScript("OnUpdate", function(self, el)
+                if not self.armed then return end
+                self.acc = (self.acc or 0) + el
+                if self.acc < 0.1 then return end
+                self.acc = 0
+                local snap = snapshot()
+                if snap ~= self.last then
+                    self.last = snap
+                    PRIO:ProbeLog(("%s  @%.2f %s"):format(snap, GetTime() - self.t0,
+                        InCombatLockdown() and "[combat]" or "[ooc]"))
+                end
+            end)
+            PRIO._lowHpLogger = f
+        end
+        local f = PRIO._lowHpLogger
+        f.armed = not f.armed; f.t0 = GetTime(); f.last = nil
+        PRIO:ProbeLog(f.armed and "---- low health watch ARMED: get below ~30% and back ----" or "---- low health watch off ----")
+        print("|cff0cd29fPRIO|r low health watch: " .. (f.armed
+            and "|cff0cd29fARMED|r -- take damage to under 30% (dummy pack / fall damage), then /prio lowhpwatch"
+            or "off"))
+    elseif msg == "cltwatch" then
+        -- COMBAT LOG TEXT probe. The chat Combat Log tab prints "Your X energized You N (Runic
+        -- Power)". Can an addon see that text in combat? Those lines don't go through
+        -- ChatFrame:AddMessage (the hook saw nothing), so this polls every chat frame's message
+        -- buffer (GetNumMessages / GetMessageInfo) and logs, per new line: SECRET or readable,
+        -- and for readable Runic Power lines the parsed amount. (Registering the raw combat log
+        -- event is Blizzard-only now -- it pops "PRIO has been blocked" -- so we don't.)
+        local API = PRIO.API
+        local W = PRIO._cltWatch2
+        local function frames()
+            local list = {}
+            for i = 1, (NUM_CHAT_WINDOWS or 10) do
+                local cf = _G["ChatFrame" .. i]
+                if cf and cf.GetNumMessages then list[#list + 1] = cf end
+            end
+            if COMBATLOG and COMBATLOG.GetNumMessages then list[#list + 1] = COMBATLOG end
+            return list
+        end
+        local function plainOf(text)
+            return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"))
+        end
+        if not W then
+            W = CreateFrame("Frame")
+            PRIO._cltWatch2 = W
+            W:SetScript("OnUpdate", function(self, el)
+                if not self.armed then return end
+                self.acc = (self.acc or 0) + el
+                if self.acc < 0.1 then return end
+                self.acc = 0
+                local tag = InCombatLockdown() and "[combat]" or "[ooc]"
+                for _, cf in ipairs(frames()) do
+                    local name = cf:GetName() or "?"
+                    local okN, n = pcall(cf.GetNumMessages, cf)
+                    if not okN or n == nil or API.IsSecret(n) then
+                        if not self.nWarned then self.nWarned = true
+                            PRIO:ProbeLog(name .. " GetNumMessages " .. (okN and "SECRET/nil" or ("threw: " .. tostring(n)))) end
+                    else
+                        local last = self.seen[name]
+                        if last == nil or n < last then last = n end   -- first look / buffer trimmed
+                        for i = last + 1, n do
+                            local okI, text = pcall(cf.GetMessageInfo, cf, i)
+                            if not okI then
+                                self.secret = self.secret + 1
+                                if self.secret <= 3 then PRIO:ProbeLog(name .. " GetMessageInfo threw: " .. tostring(text)) end
+                            elseif text == nil then
+                                -- nothing
+                            elseif API.IsSecret(text) then
+                                self.secret = self.secret + 1
+                                if self.secret <= 5 or self.secret % 25 == 0 then
+                                    PRIO:ProbeLog(("%s  line SECRET (#%d)  %s  @%.2f"):format(name, self.secret, tag, GetTime() - self.t0))
+                                end
+                            elseif type(text) == "string" then
+                                self.clean = self.clean + 1
+                                local plain = plainOf(text)
+                                if plain:find("Runic Power", 1, true) or plain:find("energiz", 1, true) then
+                                    local amt = plain:match("(%d+) %(Runic Power%)") or plain:match("(%d+) Runic Power")
+                                    local over = plain:match("%((%d+) Overenergized%)")
+                                    PRIO:ProbeLog(("%s  RP +%s%s  %s  @%.2f  | %s"):format(name, amt or "?",
+                                        over and (" (over " .. over .. ")") or "", tag, GetTime() - self.t0, plain))
+                                elseif self.clean <= 3 then
+                                    PRIO:ProbeLog(("%s  readable line  %s | %s"):format(name, tag, plain:sub(1, 80)))
+                                end
+                            end
+                        end
+                        self.seen[name] = n
+                    end
+                end
+            end)
+        end
+        W.armed = not W.armed; W.t0 = GetTime(); W.secret = 0; W.clean = 0; W.seen = {}; W.nWarned = nil
+        if W.armed then
+            local names = {}
+            for _, cf in ipairs(frames()) do names[#names + 1] = cf:GetName() or "?" end
+            PRIO:ProbeLog("---- combat log text watch ARMED  frames: " .. table.concat(names, ", ") .. " ----")
+        else
+            PRIO:ProbeLog(("---- combat log text watch off  (readable lines %d, secret %d) ----"):format(W.clean, W.secret))
+        end
+        print("|cff0cd29fPRIO|r combat log text watch: " .. (W.armed
+            and "|cff0cd29fARMED|r -- keep the Combat Log tab open, hit the dummy ~15s, then /prio cltwatch"
+            or "off"))
+    elseif msg == "ctwatch" then
+        -- FLOATING COMBAT TEXT probe (how MidnightFCT shows power gains). On COMBAT_TEXT_UPDATE
+        -- ENERGIZE / PERIODIC_ENERGIZE, calls C_CombatText.GetCurrentEventInfo() and logs each
+        -- return as a number, a string, or SECRET. A clean number = exact RP gains.
+        local API = PRIO.API
+        local function fmt(v)
+            if v == nil then return "nil" end
+            if API.IsSecret(v) then return "SECRET" end
+            return tostring(v)
+        end
+        local W = PRIO._ctWatch
+        if not W then
+            W = CreateFrame("Frame")
+            PRIO._ctWatch = W
+            W:RegisterEvent("COMBAT_TEXT_UPDATE")
+            W:SetScript("OnEvent", function(self, _, mtype, e2, e3, e4)
+                if not self.armed then return end
+                local t = fmt(mtype)
+                if t ~= "ENERGIZE" and t ~= "PERIODIC_ENERGIZE" then
+                    self.other[t] = (self.other[t] or 0) + 1
+                    return
+                end
+                local get = (C_CombatText and C_CombatText.GetCurrentEventInfo) or GetCurrentCombatTextEventInfo
+                local r = { n = 0 }
+                if get then r = { n = select("#", pcall(get)), pcall(get) } end
+                local parts = {}
+                for i = 2, math.max(r.n, 2) do parts[#parts + 1] = fmt(r[i]) end
+                PRIO:ProbeLog(("%s  event(%s, %s, %s)  info(%s)  %s @%.2f"):format(t, fmt(e2), fmt(e3), fmt(e4),
+                    get and (tostring(r[1]) .. ": " .. table.concat(parts, ", ")) or "no getter",
+                    InCombatLockdown() and "[combat]" or "[ooc]", GetTime() - self.t0))
+            end)
+        end
+        W.armed = not W.armed; W.t0 = GetTime()
+        if W.armed then
+            W.other = {}
+            if C_CombatText and C_CombatText.SetActiveUnit then pcall(C_CombatText.SetActiveUnit, "player") end
+            PRIO:ProbeLog(("---- combat text watch ARMED  (enableFloatingCombatText=%s, floatingCombatTextEnergyGains=%s) ----")
+                :format(tostring(GetCVar and GetCVar("enableFloatingCombatText")), tostring(GetCVar and GetCVar("floatingCombatTextEnergyGains"))))
+        else
+            local o = {}
+            for k, v in pairs(W.other or {}) do o[#o + 1] = k .. "=" .. v end
+            PRIO:ProbeLog("---- combat text watch off  other types: " .. (#o > 0 and table.concat(o, ", ") or "none") .. " ----")
+        end
+        print("|cff0cd29fPRIO|r combat text watch: " .. (W.armed
+            and "|cff0cd29fARMED|r -- hit the dummy ~15s (Heart Strike, Death Strike), then /prio ctwatch"
+            or "off"))
+    elseif msg == "log" then
+        PRIO:ToggleProbeLog()
+    elseif msg == "audiosetup" or msg:match("^audiosetup %d+$") then
+        PRIO:AudioSetup(tonumber(msg:match("%d+")) or 30)
+    elseif msg == "resourcedebug" or msg == "resdebug" or msg == "res" then
+        if PRIO.ResourceDebug then PRIO.ResourceDebug:Toggle() end
+    elseif msg == "rpwatch" then
+        -- Runic Power probe (Blood). The value is secret in combat, but does the CHANGE event
+        -- still fire? Logs every RUNIC_POWER event with ms since our last cast, the value (or
+        -- SECRET), Death Strike's clean can't-afford flag, and Blizzard's Assisted Combat
+        -- suggestion. What we want to learn:
+        --   * do events fire in combat at all (UNIT_POWER_FREQUENT vs UNIT_POWER_UPDATE)?
+        --   * one event per Heartbreaker target hit, or one per Heart Strike?
+        --   * events with no cast near them = Runic Attenuation (+3 from auto attacks)?
+        local API = PRIO.API
+        local RP = (Enum and Enum.PowerType and Enum.PowerType.RunicPower) or 6
+        if not PRIO._rpLogger then
+            local f = CreateFrame("Frame")
+            f.t0, f.castName, f.n, f.lastAssist = 0, nil, 0, nil
+            local function fmt(v)
+                if API.IsSecret(v) then return "|cffe0685aSECRET|r" end
+                return tostring(v)
+            end
+            local function assist()
+                local n = API.AssistNext and API.AssistNext()
+                return n, n and (API.SpellName(n) or ("#" .. n)) or "off/secret"
+            end
+            f:SetScript("OnEvent", function(self, event, a1, a2, a3)
+                if not self.armed then return end
+                if event == "UNIT_SPELLCAST_SUCCEEDED" then
+                    if a1 ~= "player" then return end
+                    local sid = API.SafeNum(a3)
+                    if self.castName and self.n > 0 then
+                        print(("   |cff5a6a76-> %d RP event(s) after %s|r"):format(self.n, self.castName))
+                    end
+                    self.t0, self.n = GetTime(), 0
+                    self.castName = sid and API.SpellName(sid) or "?"
+                    print(("|cff6fb3ff%s|r"):format(self.castName))
+                    return
+                end
+                if a1 ~= "player" or a2 ~= "RUNIC_POWER" then return end
+                self.n = self.n + 1
+                local ok, v = pcall(UnitPower, "player", RP)
+                local ms = self.t0 > 0 and math.floor((GetTime() - self.t0) * 1000) or -1
+                local ds = API.InsufficientPower and API.InsufficientPower(49998)
+                local _, aName = assist()
+                print(("   %s @ |cffffd200%s|r  RP=%s  DS:%s  Blizzard:%s  %s"):format(
+                    event == "UNIT_POWER_FREQUENT" and "FREQ" or "UPD",
+                    ms >= 0 and (ms .. "ms") or "no cast",
+                    ok and fmt(v) or "threw",
+                    ds == true and "|cffe0685acan't afford|r" or ds == false and "|cff0cd29fok|r" or "?",
+                    aName,
+                    InCombatLockdown() and "|cff0cd29f[combat]|r" or "|cffe0a03a[ooc]|r"))
+            end)
+            f:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+            f:RegisterEvent("UNIT_POWER_FREQUENT")
+            f:RegisterEvent("UNIT_POWER_UPDATE")
+            -- Assisted Combat suggestion changes, polled (no event to hang it on).
+            f:SetScript("OnUpdate", function(self, el)
+                if not self.armed then return end
+                self.acc = (self.acc or 0) + el
+                if self.acc < 0.1 then return end
+                self.acc = 0
+                local n, name = assist()
+                if n ~= self.lastAssist then
+                    self.lastAssist = n
+                    print(("   |cffc79c6eBlizzard now suggests: %s|r"):format(name))
+                end
+            end)
+            PRIO._rpLogger = f
+        end
+        local f = PRIO._rpLogger
+        f.armed = not f.armed; f.t0, f.n, f.castName, f.lastAssist = 0, 0, nil, nil
+        print("|cff0cd29fPRIO|r rp watch: " .. (f.armed
+            and "|cff0cd29fARMED|r -- fight a dummy pack for ~30s, then /prio rpwatch again and screenshot chat"
+            or "off"))
     elseif msg == "pandemic" then
         StaticPopup_Show("PRIO_PANDEMIC_TIP")
     elseif msg == "runes" or msg == "runeswatch" then

@@ -2,7 +2,7 @@
 
 ## 1.4.0
 **New spec: Blood Death Knight, PRIO's first tank.** It covers both hero trees, San'layn and Deathbringer, and picks the right one from your talents.
-- **San'layn:** one list for single target and AoE. Dancing Rune Weapon opens with Blood Boil, and Death and Decay goes out on Crimson Scourge procs. Vampiric Blood is used on cooldown because it's your Gift of the San'layn damage window. Death Strike goes out whenever you can afford it, and Bone Shield is kept at 5+ stacks.
+- **San'layn:** one list for single target and AoE. Dancing Rune Weapon opens with Blood Boil, and Death and Decay goes out on Crimson Scourge procs. Vampiric Blood is used on cooldown, since Red Thirst brings it back quickly. Death Strike goes out whenever you can afford it, and Bone Shield is kept at 5+ stacks.
 - **Deathbringer:** follows the 12.1.5 guide, with Reaper's Mark before Dancing Rune Weapon. It hasn't been tested in-game yet.
 - **Tank scope:** big defensives (Icebound Fortitude, Anti-Magic Shell, Rune Tap) and "Death Strike to stay alive" are left to you, because health can't be read in combat.
 - **Track in your Cooldown Manager:** Bone Shield, Ossuary, Dancing Rune Weapon, Death and Decay, Crimson Scourge and Vampiric Blood. The setup screen lists them. Ossuary matters most: it's how PRIO knows Bone Shield is below 5, because the stack number itself can't be read.

@@ -7,6 +7,44 @@
 
 local ADDON, PRIO = ...
 local API = PRIO.API
+
+-- Bone Shield (spec.healthStacks) for the debug windows. Kept SHORT -- the value column is
+-- narrow and long text runs into the label: "8 / 12", "8 / 12 +5?" (a gain waiting for its
+-- cast), "waiting" (not anchored yet), "no talent". Max health + step live on their own row.
+local function healthStackText(sid)
+    local E = PRIO.Engine
+    local n = E and E.HealthStacks and E:HealthStacks(sid)
+    local specID = API.GetSpecID()
+    local spec = specID and PRIO.specs and PRIO.specs[specID]
+    local cfg = spec and spec.healthStacks
+    local h = E and E.P and E.P.hs
+    if n == nil then
+        if cfg and cfg.talent and not API.IsTalentSelected(cfg.talent) then
+            return "|cffe0685ano talent|r"
+        end
+        return "|cffe0a03awaiting|r"
+    end
+    local cap = cfg and cfg.max or 12
+    local col = n >= cap and "0cd29f" or n >= 5 and "9fb0be" or "e0685a"
+    local extra = (h and h.pending) and ("  |cffe0a03a%+d?|r"):format(h.pending.n) or ""
+    return ("|cff%s%d|r / %d%s"):format(col, n, cap, extra)
+end
+
+local function healthStackLossText(sid)
+    local n = PRIO.Engine and PRIO.Engine.HealthStacksLost and PRIO.Engine:HealthStacksLost(sid)
+    if n == nil then return "|cffe0a03awaiting|r" end
+    local col = n >= 4 and "e0685a" or n >= 2 and "e0a03a" or "0cd29f"
+    return ("|cff%s%d|r"):format(col, n)
+end
+
+-- Max health + the per-charge step it's being divided by (the raw read behind the count).
+local function healthStackRawText()
+    local m = API.MaxHealth and API.MaxHealth()
+    local h = PRIO.Engine and PRIO.Engine.P and PRIO.Engine.P.hs
+    if not m then return "|cffe0685asecret|r" end
+    return ("%d |cff5a6a76/ %s|r"):format(m, (h and h.unit) and ("%.0f"):format(h.unit) or "?")
+end
+
 local UI  = PRIO.UI
 local C   = UI.C
 
@@ -283,10 +321,20 @@ function Debug:Update()
                 local tail = (rem and rem > 0) and ("  |cffe0685anext %.1fs|r  (%s)"):format(rem, src)
                     or "  |cff5a6a76full|r"
                 set(id, ("|cff0cd29f%s|r / %s%s"):format(tostring(eff or "?"), tostring(maxC or "?"), tail))
+            elseif d.kind == "healthStacks" then
+                set(id, healthStackText(d.spell))
+            elseif d.kind == "healthStackLoss" then
+                set(id, healthStackLossText(d.spell))
+            elseif d.kind == "healthStackRaw" then
+                set(id, healthStackRawText())
             elseif d.kind == "predStacks" then
                 -- Predicted stack bar (Tigereye Brew): built from Chi spent, consumed by Zenith.
                 local n = PRIO.Engine and PRIO.Engine.PredictedStacks
                     and PRIO.Engine:PredictedStacks(d.spell)
+                -- spec.stackTrack counters (Essence of the Blood Queen) live in P.stacks.
+                if n == nil and PRIO.Engine and PRIO.Engine.P and PRIO.Engine.P.stacks then
+                    n = PRIO.Engine.P.stacks[d.spell]
+                end
                 set(id, n and ("|cff0cd29f%d|r  |cff5a6a76(predicted)|r"):format(n) or "|cff5a6a76-|r")
             elseif d.kind == "auraRemain" then
                 -- Predicted buff time-left (Zenith): clean expirationTime out of combat,
@@ -588,6 +636,10 @@ function RotationDebug:Update()
     for i, b in ipairs(rd.buffs or {}) do
         local ok, res = pcall(function()
             local t = buffText(b.spell)
+            if b.healthStacks then
+                local a = API.IsAuraActive(b.spell)
+                t = (a == false) and "|cffe0685agone|r" or healthStackText(b.spell)
+            end
             -- `pandemic = true` rows also show Blizzard's own refresh window, read off the
             -- Cooldown Manager PandemicIcon (the glow). Needs that spell's "Pandemic Time"
             -- alert enabled in the Cooldown Manager, else it reads "no alert".
@@ -625,6 +677,30 @@ function RotationDebug:Update()
                 if v == true then return "|cffe0a03aLOW (cannot afford)|r" end
                 if v == false then return "|cff0cd29fok|r" end
                 return "|cffe0a03aunreadable|r"
+            elseif r.kind == "healthStackLoss" then
+                return healthStackLossText(r.spell)
+            elseif r.kind == "healthStacks" then
+                return healthStackText(r.spell)
+            elseif r.kind == "healthStackRaw" then
+                return healthStackRawText()
+            elseif r.kind == "healthPulse" then
+                local h = API.HealthPulse and API.HealthPulse()
+                local pct = API.HealthPulsePercent and API.HealthPulsePercent()
+                local under = pct and (" " .. pct .. "%") or ""
+                if h == nil then return "|cffe0a03aoff (Audio Assist: Pulse Your Health)|r" end
+                if h then return "|cffe0685aUNDER" .. under .. "|r" end
+                return "|cff0cd29fabove" .. under .. "|r"
+            elseif r.kind == "lowHealth" then
+                local w = API.LowHealthWarning and API.LowHealthWarning()
+                if w == nil then return "|cffe0a03aunreadable (turn on low-health flash)|r" end
+                if w then return "|cffe0685aLOW (flashing)|r" end
+                local at = PRIO.Engine and PRIO.Engine.lowHealthAt
+                if at then return ("|cff9fb0beok|r |cff5a6a76last low %.0fs ago|r"):format(GetTime() - at) end
+                return "|cff0cd29fok|r"
+            elseif r.kind == "playerHealth" then
+                local p, src = API.PlayerHealthPct and API.PlayerHealthPct()
+                if p == nil then return "|cffe0685asecret (all paths)|r" end
+                return ("|cff0cd29f%.0f%%|r |cff5a6a76via %s|r"):format(p, src)
             elseif r.kind == "health" then
                 local p = API.TargetHealthPct and API.TargetHealthPct()
                 if p == nil then return "|cffe0a03asecret / no target|r" end
@@ -635,6 +711,11 @@ function RotationDebug:Update()
                 if u == true then return "|cff0cd29fusable|r" end
                 if u == false then return "|cffe0685aunusable|r" end
                 return "|cffe0a03asecret|r"
+            elseif r.kind == "assistNext" then
+                -- Blizzard's Assisted Combat suggestion (computed from values we can't read).
+                local n = API.AssistNext and API.AssistNext()
+                if n == nil then return "|cffe0a03aoff / secret|r" end
+                return ("|cff0cd29f%s|r |cff5a6a76#%d|r"):format(API.SpellName(n) or "?", n)
             elseif r.kind == "execRange" then
                 local on = PRIO.Engine and PRIO.Engine.InExecuteRange and PRIO.Engine:InExecuteRange()
                 return on and "|cff0cd29fYES (latched)|r" or "|cff5a6a76no|r"
@@ -694,7 +775,34 @@ function RotationDebug:Update()
                 local v, src = P and P.maelstrom, (P and P.resourceSource) or "estimate"
                 local pctTxt = pct == nil and "|cffe0685asecret|r" or ("|cff0cd29f%d%%|r"):format(pct)
                 local col = (src == "percent" or src == "raw") and "|cff0cd29f" or "|cffe0a03a"
-                return ("%s  |cff5a6a76->|r %s%s|r |cff5a6a76(%s)|r"):format(pctTxt, col, tostring(v and math.floor(v) or "?"), src)
+                return ("%s |cff5a6a76->|r %s%s|r |cff5a6a76%s|r"):format(pctTxt, col, tostring(v and math.floor(v) or "?"), src)
+            elseif r.kind == "resourceLines" then
+                -- Audio Assist "Say Your <Power>: Every N%" band: which pair of lines the real
+                -- value sits between (exact while no crossing is missed), plus crossing stats.
+                local E = PRIO.Engine
+                local cfg = spec and spec.resourceLines
+                local rl = E and E.P and E.P.rl
+                local T = cfg and API.PowerLineThreshold and API.PowerLineThreshold(cfg.power)
+                -- Kept short (one line): band, then "+ups -downs", last crossing age, conflicts.
+                if T == nil then return "|cffe0a03aunreadable|r" end
+                if T == 0 then return "|cffe0a03aaudio alert off|r" end
+                local stats = ""
+                if rl then
+                    stats = ("  |cff5a6a76+%d -%d%s%s|r"):format(rl.ups or 0, rl.downsSeen or 0,
+                        (rl.lastT and ("  %ds"):format(math.floor(GetTime() - rl.lastT))) or "",
+                        ((rl.conflicts or 0) > 0) and ("  |cffe0685a!%d|r"):format(rl.conflicts) or "")
+                end
+                if not (rl and rl.b ~= nil and rl.L) then
+                    return "|cffe0685aunknown|r" .. stats
+                end
+                local lo, hi = E.BandRange(rl.L, rl.b, rl.M)
+                local top = rl.b >= #rl.L
+                return ("|cff%s%d-%d|r%s"):format(top and "0cd29f" or "9fb0be", lo, hi, stats)
+            elseif r.kind == "energizeTicks" then
+                local P = PRIO.Engine and PRIO.Engine.P
+                if not P then return "|cff5a6a76-|r" end
+                return ("|cff9fb0be%d|r |cff5a6a76(%d lone = +%d)|r"):format(P.etTicks or 0, P.etLone or 0,
+                    (P.etLone or 0) * ((spec and spec.energizeTick and spec.energizeTick.gain) or 0))
             elseif r.kind == "runeRecharge" then
                 -- Seconds until each recharging rune is back (GetRuneCooldown start+duration).
                 -- "secret" = the timings don't read -> the queue uses its per-GCD estimate.

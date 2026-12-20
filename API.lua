@@ -1720,3 +1720,236 @@ function API.PollTalentConfig()
         if PRIO.Engine and PRIO.Engine.RefreshTalentFlags then PRIO.Engine:RefreshTalentFlags() end
     end
 end
+
+--------------------------------------------------------------------------------
+-- Blizzard's own rotation helper (Assisted Combat / Single-Button Assistant). The game
+-- computes it from values we can't read (Blood: it suggests Death Strike around 90 Runic
+-- Power), so "Blizzard suggests X" stands in for those values. Returns the suggested spell
+-- id, or nil if the API is missing / off / secret.
+function API.AssistNext()
+    if not (C_AssistedCombat and C_AssistedCombat.GetNextCastSpell) then return nil end
+    local ok, id = pcall(C_AssistedCombat.GetNextCastSpell, false)
+    if not ok then return nil end
+    return SafeNum(id)
+end
+
+-- true = Blizzard suggests this spell (or its live override), false = it suggests something
+-- else, nil = no clean read.
+function API.AssistSuggests(spellID)
+    if not spellID then return nil end
+    local n = API.AssistNext()
+    if n == nil then return nil end
+    if n == spellID then return true end
+    if C_Spell and C_Spell.GetOverrideSpell then
+        local ok, o = pcall(C_Spell.GetOverrideSpell, spellID)
+        o = ok and SafeNum(o) or nil
+        if o and o == n then return true end
+        local ok2, o2 = pcall(C_Spell.GetOverrideSpell, n)
+        o2 = ok2 and SafeNum(o2) or nil
+        if o2 and o2 == spellID then return true end
+    end
+    return false
+end
+
+--------------------------------------------------------------------------------
+-- PLAYER HEALTH PROBE. UnitHealth is expected to be secret in combat; this tries every
+-- other carrier we know of and reports which (if any) still reads clean:
+--   raw / percent / missing APIs, the Player Frame + Personal Resource Display health
+--   bars (value, text, and the FILL TEXTURE'S WIDTH -- layout geometry may not be
+--   secret even when the value is), and the low-health screen warning.
+-- Each entry: { path, value-string, pct-or-nil }. pct is set only on a clean read.
+local function probeFmt(v)
+    if v == nil then return "nil" end
+    if IsSecret(v) then return "SECRET" end
+    if type(v) == "number" then return ("%.3f"):format(v):gsub("0+$", ""):gsub("%.$", "") end
+    return tostring(v)
+end
+local function cleanNum(v) if type(v) == "number" and not IsSecret(v) then return v end end
+
+local function healthBars()
+    local bars = {}
+    local pf = PlayerFrame
+    local hb = pf and pf.PlayerFrameContent and pf.PlayerFrameContent.PlayerFrameContentMain
+        and pf.PlayerFrameContent.PlayerFrameContentMain.HealthBarsContainer
+        and pf.PlayerFrameContent.PlayerFrameContentMain.HealthBarsContainer.HealthBar
+    if hb then bars[#bars + 1] = { "PlayerFrame bar", hb } end
+    local prd = PersonalResourceDisplayFrame
+    local pb = prd and ((prd.HealthBarsContainer and (prd.HealthBarsContainer.healthBar or prd.HealthBarsContainer.HealthBar))
+        or prd.healthbar or prd.HealthBar)
+    if pb then bars[#bars + 1] = { "Personal Resource bar", pb } end
+    return bars
+end
+
+function API.PlayerHealthProbe()
+    local out = {}
+    local function add(path, v, pct) out[#out + 1] = { path, v, pct } end
+    local okH, h = pcall(UnitHealth, "player")
+    local okM, m = pcall(UnitHealthMax, "player")
+    local hc, mc = okH and cleanNum(h), okM and cleanNum(m)
+    add("UnitHealth", okH and probeFmt(h) or "threw", (hc and mc and mc > 0) and hc / mc * 100 or nil)
+    add("UnitHealthMax", okM and probeFmt(m) or "threw")
+    if UnitHealthMissing then
+        local ok, v = pcall(UnitHealthMissing, "player")
+        local vc = ok and cleanNum(v)
+        add("UnitHealthMissing", ok and probeFmt(v) or "threw", (vc and mc and mc > 0) and (1 - vc / mc) * 100 or nil)
+    end
+    if UnitHealthPercent then
+        local ok, v = pcall(UnitHealthPercent, "player")
+        local vc = ok and cleanNum(v)
+        add("UnitHealthPercent", ok and probeFmt(v) or "threw", vc and (vc <= 1 and vc * 100 or vc) or nil)
+        local curve = CurveConstants and CurveConstants.ScaleTo100
+        if curve then
+            local ok2, v2 = pcall(UnitHealthPercent, "player", true, curve)
+            add("UnitHealthPercent(curve 0-100)", ok2 and probeFmt(v2) or "threw", ok2 and cleanNum(v2) or nil)
+        end
+    end
+    if C_Secrets and C_Secrets.ShouldUnitHealthBeSecret then
+        local ok, v = pcall(C_Secrets.ShouldUnitHealthBeSecret, "player")
+        add("ShouldUnitHealthBeSecret", ok and probeFmt(v) or "threw")
+    end
+    for _, b in ipairs(healthBars()) do
+        local name, bar = b[1], b[2]
+        local okV, v = pcall(bar.GetValue, bar)
+        local okMM, lo, hi = pcall(bar.GetMinMaxValues, bar)
+        local vc, hic = okV and cleanNum(v), okMM and cleanNum(hi)
+        add(name .. " :GetValue", okV and probeFmt(v) or "threw", (vc and hic and hic > 0) and vc / hic * 100 or nil)
+        -- Fill geometry: the texture is sized to value/max of the bar's width.
+        local okT, tex = pcall(bar.GetStatusBarTexture, bar)
+        if okT and tex then
+            local okW, w = pcall(tex.GetWidth, tex)
+            local okBW, bw = pcall(bar.GetWidth, bar)
+            local wc, bwc = okW and cleanNum(w), okBW and cleanNum(bw)
+            add(name .. " fill width", (okW and probeFmt(w) or "threw") .. " / " .. (okBW and probeFmt(bw) or "threw"),
+                (wc and bwc and bwc > 0) and math.min(100, wc / bwc * 100) or nil)
+            local okR, right = pcall(tex.GetRight, tex)
+            local okL, left = pcall(bar.GetLeft, bar)
+            local okBR, bright = pcall(bar.GetRight, bar)
+            local rc, lc, brc = okR and cleanNum(right), okL and cleanNum(left), okBR and cleanNum(bright)
+            add(name .. " fill right edge", okR and probeFmt(right) or "threw",
+                (rc and lc and brc and brc > lc) and math.max(0, math.min(100, (rc - lc) / (brc - lc) * 100)) or nil)
+        end
+        local ts = bar.TextString or bar.RightText or bar.LeftText
+        if ts and ts.GetText then
+            local okS, s = pcall(ts.GetText, ts)
+            add(name .. " text", okS and probeFmt(s) or "threw")
+        end
+    end
+    local lh = LowHealthFrame
+    if lh then
+        local okS, shown = pcall(lh.IsShown, lh)
+        local okA, a = pcall(lh.GetAlpha, lh)
+        add("LowHealthFrame shown/alpha", (okS and probeFmt(shown) or "threw") .. " / " .. (okA and probeFmt(a) or "threw"))
+    end
+    return out
+end
+
+-- First clean percent from the probe paths, or nil. (Diagnostic until a path is proven.)
+function API.PlayerHealthPct()
+    for _, r in ipairs(API.PlayerHealthProbe()) do
+        if r[3] then return r[3], r[1] end
+    end
+    return nil
+end
+
+-- Player MAX health, clean in combat (current health is secret). nil if unreadable.
+function API.MaxHealth()
+    local ok, m = pcall(UnitHealthMax, "player")
+    if ok and type(m) == "number" and not IsSecret(m) and m > 0 then return m end
+    return nil
+end
+
+-- LOW HEALTH WARNING. Player health is secret in 12.x, but Blizzard's own red screen-edge
+-- flash (LowHealthFrame) still shows/hides on it, and its IsShown() reads clean in combat
+-- (verified 2026-11-30, needs the "flash on low health" option: doNotFlashLowHealthWarning 0).
+-- true = flashing now, false = not, nil = can't tell (frame missing, secret, or option off).
+function API.LowHealthWarning()
+    local f = LowHealthFrame
+    if not (f and f.IsShown) then return nil end
+    if GetCVarBool and GetCVarBool("doNotFlashLowHealthWarning") then return nil end
+    local ok, s = pcall(f.IsShown, f)
+    if not ok or s == nil or API.IsSecret(s) then return nil end
+    return s and true or false
+end
+
+-- HEALTH PULSE (Audio Assist "Pulse Your Health: Under N%"). Blizzard's Combat Audio Alert
+-- manager is Lua: on every player health change it calls SetHealthPulseSoundKit(kit) with a
+-- (secret) sound kit when you're UNDER the threshold and nil when you're above it. The kit is
+-- secret, but nil-vs-present is not -- a clean "health below N%" bit (verified 2026-11-30).
+-- Set the pulse volume to 0 to use it silently.
+local pulse = { hooked = false, low = nil, at = nil }
+function API.HealthPulseHook()
+    if pulse.hooked then return true end
+    local m = CombatAudioAlertManager
+    if type(m) ~= "table" or type(m.SetHealthPulseSoundKit) ~= "function" then return false end
+    pulse.hooked = true
+    hooksecurefunc(m, "SetHealthPulseSoundKit", function(_, kit)
+        local low
+        if API.IsSecret(kit) then low = true else low = (kit ~= nil) end
+        pulse.low = low; pulse.at = GetTime()
+    end)
+    return true
+end
+
+-- true = under the pulse threshold, false = above, nil = can't tell (pulse off / no health
+-- change seen yet / manager not loaded).
+function API.HealthPulse()
+    if not API.HealthPulseHook() then return nil end
+    local m = CombatAudioAlertManager
+    if m.IsPulsePlayerHealthEnabled then
+        local ok, en = pcall(m.IsPulsePlayerHealthEnabled, m)
+        if ok and en == false then return nil end
+    end
+    return pulse.low
+end
+
+-- The configured "Under N%" (a setting, not a secret); nil if unreadable.
+function API.HealthPulsePercent()
+    local m = CombatAudioAlertManager
+    if not (type(m) == "table" and m.GetPulsePlayerHealthPercent) then return nil end
+    local ok, p = pcall(m.GetPulsePlayerHealthPercent, m)
+    if not ok or API.IsSecret(p) or type(p) ~= "number" then return nil end
+    return p
+end
+
+--------------------------------------------------------------------------------
+-- RESOURCE AUDIO LINES (Audio Assist "Say Your <Power>: Every N%"). The value is secret,
+-- but Blizzard's alert manager calls CheckShouldAnnouncePercent(powerType, <secret>) ONLY
+-- when the power's band changes -- i.e. the real value just crossed one of its lines
+-- (bands count down from 100%: Every 20% -> lines at 80/60/40/20/0%). We observe the CALL
+-- (not the value) and hand it to a listener. Throttle doesn't matter: it is applied later,
+-- when the text is spoken. Volume 0 is fine.
+--------------------------------------------------------------------------------
+local powerLines = { hooked = false, listener = nil }
+function API.PowerLineHook(listener)
+    if listener then powerLines.listener = listener end
+    if powerLines.hooked then return true end
+    local m = CombatAudioAlertManager
+    if type(m) ~= "table" or type(m.CheckShouldAnnouncePercent) ~= "function" then return false end
+    powerLines.hooked = true
+    hooksecurefunc(m, "CheckShouldAnnouncePercent", function(_, key)
+        -- a number key = a power type (a string key = a unit's health)
+        if type(key) ~= "number" or API.IsSecret(key) then return end
+        local fn = powerLines.listener
+        if fn then pcall(fn, key, GetTime()) end
+    end)
+    return true
+end
+
+-- The "Every N%" setting for a power type as a number (20 = Every 20%); 0 = off; nil =
+-- unreadable / Audio Assist not loaded.
+function API.PowerLineThreshold(powerType)
+    local m = CombatAudioAlertManager
+    if type(m) ~= "table" then return nil end
+    if m.IsWatchingPowerToken then
+        local tok = ({ [6] = "RUNIC_POWER" })[powerType]
+        if tok then
+            local ok, w = pcall(m.IsWatchingPowerToken, m, tok)
+            if ok and w == false then return 0 end
+        end
+    end
+    if m.GetPlayerPowerThreshold then
+        local ok, t = pcall(m.GetPlayerPowerThreshold, m, powerType)
+        if ok and type(t) == "number" and not API.IsSecret(t) then return t end
+    end
+    return nil
+end

@@ -16,5 +16,6 @@ ignore:
   - .gitignore
   - .pkgmeta
   - branding
+  - docs
   - tests
   - tools

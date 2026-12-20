@@ -57,9 +57,9 @@ Cond.types = {
     { value = "moteUp",      text = "MotE up",   tag = "ele" },
     { value = "moteDown",    text = "MotE down", tag = "ele" },
     { value = "skStacks",    text = "SK stacks \226\137\165", needsValue = true, min = 1, max = 4, def = 1, tag = "ele" },
-    { value = "stacksMin",   text = "Buff stacks \226\137\165", needsSpell = true, needsValue = true, min = 1, max = 10, def = 2, target = "buff" },
-    { value = "stacksMax",   text = "Buff stacks \226\137\164", needsSpell = true, needsValue = true, min = 0, max = 10, def = 1, target = "buff" },
-    { value = "stacksEq",    text = "Buff stacks =", needsSpell = true, needsValue = true, min = 0, max = 10, def = 1, target = "buff" },
+    { value = "stacksMin",   text = "Buff stacks \226\137\165", needsSpell = true, needsValue = true, min = 1, max = 12, def = 2, target = "buff" },
+    { value = "stacksMax",   text = "Buff stacks \226\137\164", needsSpell = true, needsValue = true, min = 0, max = 12, def = 1, target = "buff" },
+    { value = "stacksEq",    text = "Buff stacks =", needsSpell = true, needsValue = true, min = 0, max = 12, def = 1, target = "buff" },
     -- NOTE: proc-glow (glowing/notGlowing) and predicted-stack (predStackMin/Max) clause
     -- types are still evaluated below, but are NOT offered as raw picker options -- they
     -- are surfaced only as named spec.condPresets (e.g. "Sudden Death up"), so the user
@@ -67,6 +67,11 @@ Cond.types = {
     { value = "chargesMin",  text = "Charges \226\137\165", needsValue = true, min = 1, max = 5, def = 2 },
     { value = "chargesMax",  text = "Charges \226\137\164", needsValue = true, min = 0, max = 5, def = 1 },
     { value = "chargesEq",   text = "Charges =", needsValue = true, min = 0, max = 5, def = 1 },
+    -- At max charges = NOT recharging. Read from the game's clean recharge flag (isActive),
+    -- so it's exact even when the charge COUNT is secret. Look-ahead aware: a charge spent
+    -- earlier in the queue means "recharging" for the later slots.
+    { value = "chargesFull",       text = "At max charges", needsSpell = true, target = "ability" },
+    { value = "chargesRecharging", text = "Recharging",     needsSpell = true, target = "ability" },
     { value = "auraRemainMin", text = "Buff time left \226\137\165", needsSpell = true, needsValue = true, min = 0, max = 30, def = 3, target = "duration" },
     { value = "auraRemainMax", text = "Buff time left \226\137\164", needsSpell = true, needsValue = true, min = 0, max = 30, def = 3, target = "duration" },
     { value = "cdRemainMin", text = "Cooldown \226\137\165", needsSpell = true, needsValue = true, min = 0, max = 180, def = 10, target = "ability" },
@@ -81,8 +86,25 @@ Cond.types = {
     -- Resource >= N, but ONLY on a real read (raw or clean percent) -- never on a prediction.
     -- Fails CLOSED when the value can't be read, so an estimate can't fire a spend gate.
     { value = "resourceReadMin", text = "Resource \226\137\165 (read only)", needsValue = true, min = 0, max = 150, def = 75 },
+    -- Resource ABOVE N, known from Audio Assist's "Say Your <Power>: Every N%" lines (volume 0
+    -- is fine): the alert fires exactly when the real value crosses a line, so an upward
+    -- crossing of the line at N is a fact, not an estimate. Primary: the tracked band; queued
+    -- slots: the look-ahead estimate (which the lines keep honest). Fails closed when the
+    -- alert is off or the band isn't known (reload in combat -> known again out of combat).
+    { value = "resourceLineMin", text = "Resource above (audio line)", needsValue = true, min = 0, max = 150, def = 100 },
     { value = "usable",      text = "Usable",       needsSpell = true, target = "ability" },
+    -- Blizzard's Assisted Combat (Single-Button Assistant) is suggesting this spell right now.
+    -- It is computed from values we can't read (Blood: Death Strike at ~90 Runic Power), so it
+    -- stands in for them. Primary slot only (it describes NOW); fails closed when unreadable.
+    { value = "assistSuggests", text = "Blizzard suggests", needsSpell = true, target = "ability" },
     { value = "notUsable",   text = "Not usable",   needsSpell = true, target = "ability" },
+    -- Blizzard's red low-health screen flash showed within the last N seconds (it pulses, so
+    -- a short memory bridges the gaps). Primary slot only; fails closed when the flash can't
+    -- be read (option off / frame missing).
+    -- Audio Assist "Pulse Your Health: Under N%" (volume 0 is fine): Blizzard's own pulse
+    -- decides from your real health. Primary slot only; fails closed when the pulse is off.
+    { value = "healthPulse", text = "Health under audio pulse %" },
+    { value = "lowHealth",   text = "Low health (screen flash) within N sec", needsValue = true, min = 0, max = 10, def = 3 },
     -- A READABLE low-resource proxy for specs whose resource is a secret filling bar
     -- (Energy/Focus/Rage). The raw value is unreadable in combat, but the game's own
     -- insufficient-power FLAG is clean -- so "can't afford <a spell of known cost>"
@@ -109,6 +131,10 @@ Cond.types = {
     { value = "superChargeEq",  text = "Supercharged CP =",  needsValue = true, min = 0, max = 2, def = 1, tag = "supercharge" },
     -- Player is stealthed (Stealth / Vanish / Shadow Dance) -- reads IsStealthed() clean.
     { value = "stealthed",    text = "Stealthed",     tag = "stealth" },
+    -- Charges of the max-health-tracked buff (Blood: Bone Shield) CONSUMED in the last 5s --
+    -- one per melee attack against you, so it reads incoming melee pressure. Fails closed.
+    { value = "hsLostMin", text = "Bone Shield lost (5s) \226\137\165", needsValue = true, min = 1, max = 12, def = 4, tag = "healthstacks" },
+    { value = "hsLostMax", text = "Bone Shield lost (5s) \226\137\164", needsValue = true, min = 0, max = 12, def = 1, tag = "healthstacks" },
     -- Death Knight runes ready (0-6), read like combo points (API.Runes). Fail CLOSED when
     -- unreadable. In the look-ahead it's the simulated count (spent per pick, regen credited).
     { value = "runesMin", text = "Runes \226\137\165", needsValue = true, min = 0, max = 6, def = 2, tag = "runes" },
@@ -144,17 +170,108 @@ Cond.ResolvePreset = resolvePreset
 -- The condition types a spec should offer: generic ones always, tagged ones only when
 -- the spec opts in (spec.condTags[tag]); plus the spec's named presets. Keeps Shaman-
 -- only MotE/SK stacks off Monk, etc.
+-- Prebuilt value choices for a condition type (a dropdown instead of a number stepper), or
+-- nil. "RP above (audio line)": only the values that ARE lines for the current Audio Assist
+-- setting (Every 30% at 125 RP -> 87 / 50 / 12), highest first -- any other number would
+-- never fire. A saved value that isn't a line now is kept and flagged.
+function Cond.ValueOptions(t, specArg, cur)
+    if t ~= "resourceLineMin" or not (specArg and specArg.resourceLines) then return nil end
+    local pt = specArg.resourceLines.power
+    local T = API.PowerLineThreshold and API.PowerLineThreshold(pt)
+    local note = ""
+    if not (T and T > 0) then T = 30; note = " (needs Every 30%)" end
+    local M = API.SafeNum(API.PowerMax(pt)) or specArg.maelstromMax or 100
+    local L = Engine.ResourceLines and Engine.ResourceLines(T, M) or {}
+    local out, seen = {}, {}
+    for i = #L, 1, -1 do
+        local v = math.floor(L[i])
+        if v > 0 and not seen[v] then
+            seen[v] = true
+            out[#out + 1] = { value = v, text = "> " .. v .. note }
+        end
+    end
+    if cur and not seen[cur] then
+        out[#out + 1] = { value = cur, text = "> " .. cur .. " (not a line now)" }
+    end
+    return out
+end
+
 function Cond.TypesForSpec(specArg)
     local tags = specArg and specArg.condTags
     local out = {}
     for _, m in ipairs(Cond.types) do
-        if not m.tag or (tags and tags[m.tag]) then out[#out + 1] = m end
+        if not m.tag or (tags and tags[m.tag]) then
+            if m.value == "resourceLineMin" and specArg and specArg.resourceLines then
+                -- "RP above" + a dropdown of the real lines (Cond.ValueOptions)
+                local c = {}
+                for k, v in pairs(m) do c[k] = v end
+                c.text = (specArg.resourceShort or specArg.resourceLabel or "Resource") .. " above (audio line)"
+                m = c
+            end
+            out[#out + 1] = m
+        end
     end
     if specArg and specArg.condPresets then
         for _, p in ipairs(specArg.condPresets) do
             out[#out + 1] = { value = "preset:" .. p.key, text = p.label or p.key }
         end
     end
+    return out
+end
+
+-- The editor's condition-type MENU: the same types, grouped under headers, minus what the
+-- spec hides (spec.condHide, presets with hidden = true -- still evaluated for saved rows).
+-- `cur` (the clause's current type) is always kept so an existing row keeps its label.
+local MENU_GROUPS = {
+    { "Buffs & debuffs", { "buffActive", "buffMissing", "buffMissingConfirmed", "debuffActive",
+        "debuffMissing", "refreshable", "stacksMin", "stacksMax", "stacksEq", "auraRemainMin", "auraRemainMax" } },
+    { "Cooldowns & charges", { "cdReady", "cdNotReady", "cdRemainMin", "cdRemainMax", "usable", "notUsable",
+        "assistSuggests", "chargesMin", "chargesMax", "chargesEq", "chargesFull", "chargesRecharging",
+        "chargeTimeMin", "chargeTimeMax", "lastCast", "lastCastNot" } },
+    { "Resources", { "resourceLineMin", "resourceMin", "resourceMax", "resourceEq", "resourceReadMin",
+        "runesMin", "runesMax", "noPower", "hasPower", "energyNearCap", "energyNotNearCap", "energyPctMin",
+        "energyPctMax", "oppStacksMin", "oppStacksMax", "oppStacksEq", "superChargeMin", "superChargeMax",
+        "superChargeEq", "soulsGroundMin", "soulsGroundMax", "soulsHeldMin", "soulsHeldMax",
+        "moteUp", "moteDown", "skStacks" } },
+    { "Health & damage taken", { "healthPulse", "lowHealth", "hsLostMin", "hsLostMax" } },
+    { "Enemies", { "enemiesMin", "enemiesMax", "enemiesEq" } },
+    { "Other", { "stealthed", "notStealthed", "petMissing", "petDead", "petActive", "talentYes", "talentNo" } },
+}
+function Cond.TypesMenu(specArg, cur)
+    local hide = (specArg and specArg.condHide) or {}
+    local byValue, placed = {}, {}
+    local types = Cond.TypesForSpec(specArg)
+    for _, m in ipairs(types) do byValue[m.value] = m end
+    local out = {}
+    local function section(title, items)
+        if #items == 0 then return end
+        out[#out + 1] = { value = "__hdr:" .. title, text = title, header = true }
+        for _, m in ipairs(items) do out[#out + 1] = m end
+    end
+    for _, g in ipairs(MENU_GROUPS) do
+        local items = {}
+        for _, v in ipairs(g[2]) do
+            local m = byValue[v]
+            if m and (not hide[v] or v == cur) then items[#items + 1] = m end
+            placed[v] = true
+        end
+        section(g[1], items)
+    end
+    -- Anything new that isn't grouped yet still shows (under Other).
+    local rest = {}
+    for _, m in ipairs(types) do
+        if not placed[m.value] and not tostring(m.value):find("^preset:") and (not hide[m.value] or m.value == cur) then
+            rest[#rest + 1] = m
+        end
+    end
+    section("More", rest)
+    -- The spec's named conditions, last and under the spec's own name.
+    local presets = {}
+    for _, p in ipairs((specArg and specArg.condPresets) or {}) do
+        local v = "preset:" .. p.key
+        if not p.hidden or v == cur then presets[#presets + 1] = byValue[v] end
+    end
+    section(((specArg and specArg.label) or "Spec") .. " specials", presets)
     return out
 end
 -- TRACKED-ONLY condition types. Buff time left, buff stacks, charges, next-charge time and
@@ -168,6 +285,7 @@ local TRACKED_ONLY = {
     stacksMin = "stacks", stacksMax = "stacks", stacksEq = "stacks",
     chargesMin = "charges", chargesMax = "charges", chargesEq = "charges",
     chargeTimeMin = "charges", chargeTimeMax = "charges",
+    chargesFull = "charges", chargesRecharging = "charges",
     cdRemainMin = "cooldown", cdRemainMax = "cooldown",
 }
 function Cond.TrackedKind(t) return TRACKED_ONLY[t] end
@@ -251,6 +369,13 @@ function Cond.ClauseLabel(cl, selfSid)
     if t == "buffActive" then return name .. " buff"
     elseif t == "buffMissing" then return "no " .. name .. " buff"
     elseif t == "buffMissingConfirmed" then return "no " .. name .. " buff (confirmed)"
+    elseif t == "assistSuggests" then return "Blizzard suggests " .. name
+    elseif t == "healthPulse" then
+        local p = API.HealthPulsePercent and API.HealthPulsePercent()
+        return "Health < " .. (p and (p .. "%") or "pulse %")
+    elseif t == "lowHealth" then return "Low health (flash, " .. (cl.v or 3) .. "s)"
+    elseif t == "hsLostMin" then return "Bone Shield lost (5s) \226\137\165 " .. (cl.v or 0)
+    elseif t == "hsLostMax" then return "Bone Shield lost (5s) \226\137\164 " .. (cl.v or 0)
     elseif t == "runesMin" then return "Runes \226\137\165 " .. (cl.v or 0)
     elseif t == "runesMax" then return "Runes \226\137\164 " .. (cl.v or 0)
     elseif t == "debuffActive" then return "enemy " .. name .. " debuff"
@@ -272,6 +397,8 @@ function Cond.ClauseLabel(cl, selfSid)
     elseif t == "chargesMin" then return name .. " \226\137\165 " .. (cl.v or 1) .. " chg"
     elseif t == "chargesMax" then return name .. " \226\137\164 " .. (cl.v or 1) .. " chg"
     elseif t == "chargesEq" then return name .. " = " .. (cl.v or 1) .. " chg"
+    elseif t == "chargesFull" then return name .. " at max charges"
+    elseif t == "chargesRecharging" then return name .. " recharging"
     elseif t == "auraRemainMin" then return name .. " \226\137\165 " .. (cl.v or 0) .. "s left"
     elseif t == "auraRemainMax" then return name .. " \226\137\164 " .. (cl.v or 0) .. "s left"
     elseif t == "cdRemainMin" then return name .. " CD \226\137\165 " .. (cl.v or 0) .. "s"
@@ -282,6 +409,7 @@ function Cond.ClauseLabel(cl, selfSid)
     elseif t == "resourceMax" then return (spec and spec.resourceLabel or "resource") .. " \226\137\164 " .. (cl.v or 0)
     elseif t == "resourceEq" then return (spec and spec.resourceLabel or "resource") .. " = " .. (cl.v or 0)
     elseif t == "resourceReadMin" then return (spec and spec.resourceLabel or "resource") .. " \226\137\165 " .. (cl.v or 0) .. " (read)"
+    elseif t == "resourceLineMin" then return (spec and spec.resourceLabel or "resource") .. " > " .. (cl.v or 0) .. " (audio line)"
     elseif t == "energyNearCap" then return "Energy near cap"
     elseif t == "energyNotNearCap" then return "Energy not near cap"
     elseif t == "energyPctMin" then return "Energy \226\137\165 " .. (cl.v or 0) .. "%"
@@ -400,6 +528,21 @@ local function ChargeCount(sid)
     return Engine:EffectiveCharges(sid)
 end
 
+-- At max charges (not recharging)? true / false / nil (unknown). Primary signal: the game's
+-- CLEAN recharge flag via API.ChargeState (belowMax = isActive) -- exact even when the count
+-- is secret. Fallback: the predicted count vs max (spec.chargeTrack). In the look-ahead, a
+-- charge spent earlier in this walk (S._simUsedCharges) means it's recharging.
+local function ChargesFull(sid, S)
+    if not sid then return nil end
+    if S and S._simUsedCharges and (S._simUsedCharges[sid] or 0) > 0 then return false end
+    local maxC, cur, belowMax
+    if API.ChargeState then maxC, cur, belowMax = API.ChargeState(sid) end
+    if belowMax ~= nil then return not belowMax end
+    local n = Engine:EffectiveCharges(sid)
+    if maxC and n ~= nil then return n >= maxC end
+    return nil
+end
+
 -- Predicted aura stack count for specs that model a secret stack bar (Windwalker's
 -- Tigereye Brew). nil for anything not modeled -> callers fall back to the live read.
 function Engine:PredictedStacks(sid)
@@ -411,9 +554,18 @@ function Engine:PredictedStacks(sid)
 end
 
 -- Stack count for conditions: predicted where the spec models it, else the live read.
-local function StackCount(sid)
+local function StackCount(sid, S)
+    -- Look-ahead: the max-health-tracked count advanced per queued pick (generator yields,
+    -- minus the measured melee loss rate), so a queued Death's Caress counts for later slots.
+    if S and S._simHS ~= nil and spec and spec.healthStacks and sid == spec.healthStacks.aura then
+        return math.floor(S._simHS + 1e-6)
+    end
     local p = Engine:PredictedStacks(sid)
     if p ~= nil then return p end
+    local hs = Engine:HealthStacks(sid)          -- Bone Shield via Foul Bulwark (max health)
+    if hs ~= nil then return hs end
+    -- The modeled aura's live count is the unreliable "x1 assumed" read: don't fall back to it.
+    if spec and spec.healthStacks and sid == spec.healthStacks.aura then return nil end
     return API.AuraStackCount(sid)
 end
 
@@ -604,6 +756,21 @@ local function EvalClause(cl, S, selfSid)
         -- frame exactly when the buff is gone, and IsAuraActive then answers from the game's
         -- own aura lookup. Requiring the frame blinded Marrowrend to a missing Bone Shield.
         return API.IsAuraActive(sid) == false
+    elseif t == "hsLostMin" or t == "hsLostMax" then
+        local aura = spec and spec.healthStacks and spec.healthStacks.aura
+        local n = aura and Engine:HealthStacksLost(aura)
+        if n == nil then return false end
+        if t == "hsLostMin" then return n >= (cl.v or 0) end
+        return n <= (cl.v or 0)
+    elseif t == "healthPulse" then
+        if S._slot and S._slot > 1 then return false end   -- a live read: describes NOW
+        return API.HealthPulse() == true
+    elseif t == "lowHealth" then
+        if S._slot and S._slot > 1 then return false end   -- a live read: describes NOW
+        return Engine:LowHealthRecent(cl.v or 3)
+    elseif t == "assistSuggests" then
+        if S._slot and S._slot > 1 then return false end   -- a live read: says nothing about later slots
+        return API.AssistSuggests(sid) == true
     elseif t == "runesMin" then return S.runes ~= nil and S.runes >= (cl.v or 0)
     elseif t == "runesMax" then return S.runes ~= nil and S.runes <= (cl.v or 0)
     elseif t == "cdReady" then return API.IsReady(sid) and true or false
@@ -626,9 +793,13 @@ local function EvalClause(cl, S, selfSid)
         return API.InPandemic(sid) == true
     -- Buff stack thresholds (secret-safe via the Cooldown Viewer). Unreadable/untracked
     -- reads as 0 stacks -> below any min, within any max.
-    elseif t == "stacksMin" then return (StackCount(sid) or 0) >= (cl.v or 1)
-    elseif t == "stacksMax" then return (StackCount(sid) or 0) <= (cl.v or 1)
-    elseif t == "stacksEq"  then return (StackCount(sid) or 0) == (cl.v or 1)
+    elseif (t == "stacksMin" or t == "stacksMax" or t == "stacksEq")
+        and spec and spec.healthStacks and sid == spec.healthStacks.aura
+        and StackCount(sid, S) == nil then
+        return false   -- max-health count not anchored yet: fail closed (never a fake 0 / "x1")
+    elseif t == "stacksMin" then return (StackCount(sid, S) or 0) >= (cl.v or 1)
+    elseif t == "stacksMax" then return (StackCount(sid, S) or 0) <= (cl.v or 1)
+    elseif t == "stacksEq"  then return (StackCount(sid, S) or 0) == (cl.v or 1)
     -- Proc glow: clean boolean when readable; nil (API missing) -> treat as not glowing.
     elseif t == "glowing" then return API.SpellGlowing(sid) == true
     elseif t == "notGlowing" then return API.SpellGlowing(sid) == false
@@ -683,6 +854,11 @@ local function EvalClause(cl, S, selfSid)
     elseif t == "chargesMin" then return (ChargeCount(sid) or 0) >= (cl.v or 1)
     elseif t == "chargesMax" then return (ChargeCount(sid) or 0) <= (cl.v or 1)
     elseif t == "chargesEq"  then return (ChargeCount(sid) or 0) == (cl.v or 1)
+    elseif t == "chargesFull" or t == "chargesRecharging" then
+        local full = ChargesFull(sid, S)
+        if full == nil then return false end                 -- unknown: neither fires
+        if t == "chargesFull" then return full end
+        return not full
     -- Buff time-left (Zenith ending): predicted from the cast, since remaining is secret
     -- in combat. nil (buff not up / unknown) -> the threshold is not met.
     elseif t == "auraRemainMin" then local r = Engine:AuraRemaining(sid); return r ~= nil and r >= (cl.v or 0)
@@ -699,6 +875,7 @@ local function EvalClause(cl, S, selfSid)
     elseif t == "resourceMax" then return (S.maelstrom or 0) <= (cl.v or 0)
     elseif t == "resourceEq"  then return (S.maelstrom or 0) == (cl.v or 0)
     elseif t == "resourceReadMin" then return S.maelstromReadable == true and (S.maelstrom or 0) >= (cl.v or 0)
+    elseif t == "resourceLineMin" then return Engine:ResourceAboveLine(cl.v or 0, S) == true
     -- Energy percent (secret-safe via UnitPowerPercent). Unknown -> threshold not met.
     elseif t == "energyNearCap" then return EnergyNearCap() == true
     elseif t == "energyNotNearCap" then return EnergyNearCap() == false
@@ -827,6 +1004,18 @@ function Cond.ClauseStatus(cl, S, selfSid)
         local u = API.IsUsable(sid); if u == nil then return "open" end
         local ok; if t == "usable" then ok = u else ok = not u end
         return ok and "pass" or "fail"
+    elseif t == "resourceLineMin" then
+        local v = Engine:ResourceAboveLine(cl.v or 0, S); if v == nil then return "open" end
+        return v and "pass" or "fail"
+    elseif t == "healthPulse" then
+        local h = API.HealthPulse(); if h == nil then return "open" end
+        return h and "pass" or "fail"
+    elseif t == "lowHealth" then
+        if API.LowHealthWarning() == nil then return "open" end
+        return Engine:LowHealthRecent(cl.v or 3) and "pass" or "fail"
+    elseif t == "assistSuggests" then
+        local a = API.AssistSuggests(sid); if a == nil then return "open" end
+        return a and "pass" or "fail"
     elseif t == "noPower" or t == "hasPower" then
         -- Unreadable flag shows as "open" in the debug window, but EvalClause still
         -- fails these closed -- the row reads "can't tell", not "firing".
@@ -1126,6 +1315,7 @@ PRIO:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
         cc.cur = math.max(0, cc.cur - 1)
         if cc.rechargeEnd == 0 then cc.rechargeEnd = GetTime() + EffRecharge(spec.chargeTrack[key], cc) end
     end
+    Engine:HealthStacksOnCast(key)   -- Bone Shield gains (max-health count)
     -- Advance predicted buff stacks (Executioner's Precision: +1 per Execute, reset on
     -- Mortal Strike) from our own cast.
     if spec.stackTrack then
@@ -1259,12 +1449,48 @@ PRIO:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
         Engine.P.assumeActive = Engine.P.assumeActive or {}
         Engine.P.assumeActive[ao.aura] = GetTime() + (ao.dur or 4)
     end
+    Engine:NoteResourceCast(key, spellID)          -- energize-tick / audio-line bookkeeping
     Engine:ApplyMaelstrom(Engine.P, spellID, key)   -- advance predicted Maelstrom
     Engine:AdvanceOpener(key)
     Engine:AdvanceSequence(key)
 end)
 
+-- Floating combat text: every resource gain fires ENERGIZE (amount secret, type clean).
+PRIO:On("COMBAT_TEXT_UPDATE", function(mtype)
+    if mtype ~= "ENERGIZE" and mtype ~= "PERIODIC_ENERGIZE" then return end
+    if spec and spec.energizeTick then Engine:OnEnergizeTick(GetTime()) end
+end)
+-- Fresh per-pull counters for the debug rows (the band itself carries over from the seed).
+PRIO:On("PLAYER_REGEN_DISABLED", function()
+    local P = Engine.P
+    if not P then return end
+    P.etTicks, P.etOwned, P.etLone = 0, 0, 0
+    local rl = P.rl
+    if rl then rl.crossings, rl.ups, rl.downsSeen, rl.missed, rl.conflicts, rl.lastT, rl.lastDir = 0, 0, 0, 0, 0, nil, nil end
+    if rl then rl.seededRest = nil end
+    local now = GetTime()
+    Engine:SeedRestingLines(now)
+    -- Unanchored twin: start it at 0 after a rest (same rule as the band), else carry it
+    -- (or copy the engine's value if it never had one).
+    local rest = (spec and spec.resourceLines and spec.resourceLines.restSeconds) or 30
+    local g = P.gainCasts
+    local rested = now - (P.oocSince or Engine.loadT or now) >= rest and not (g and g[#g] and now - g[#g] < rest)
+    if rested then P.rawEst, P.rawEstSrc = 0, "rest"
+    elseif P.rawEst == nil then P.rawEst, P.rawEstSrc = P.maelstrom or 0, "engine at pull" end
+end)
+Engine.loadT = GetTime()
+
 PRIO:On("PLAYER_REGEN_ENABLED", function()
+    if Engine.P then Engine.P.oocSince = GetTime() end
+    -- PULL CHECK: freeze what we believed at the end of combat; the first real read after it
+    -- (RP reads clean again out of combat) scores the band and both estimates.
+    local P = Engine.P
+    if P and spec and spec.resource and API.Power(spec.resource) == nil then
+        local rl = P.rl
+        local snap = { t = GetTime(), est = P.maelstrom, twin = P.rawEst }
+        if rl and rl.b ~= nil and rl.L then snap.lo, snap.hi = Engine.BandRange(rl.L, rl.b, rl.M) end
+        P.pullSnap = snap
+    end
     -- Combat ended: clear volatile procs; Maelstrom and charges keep syncing from
     -- the real values now that they're readable again.
     local P = Engine.P
@@ -1289,9 +1515,24 @@ function Engine:UpdateCharges(now)
             local maxC, curC, dur = API.ChargeFull(sid)
             local cap = maxC or cfg.max
             if dur and dur > 0 then c.dur = dur end          -- learn real (haste'd) recharge OOC
-            if curC ~= nil then                              -- exact when readable (OOC)
+            if curC ~= nil then                              -- count readable (OOC; some spells in combat too)
+                -- The COUNT is exact, but it says nothing about how far the running recharge
+                -- has got -- so only touch the timer when the count CHANGES. This used to
+                -- restart the recharge from full on EVERY tick, which froze "next charge in"
+                -- at the full recharge whenever the count read clean (Blood Boil reads clean
+                -- in combat), so a "next charge <= Ns" gate could never pass in combat.
+                local prev = c.readPrev
+                if curC >= cap then
+                    c.rechargeEnd = 0                        -- full: nothing recharging
+                elseif prev == nil or curC > prev then
+                    c.rechargeEnd = now + EffRecharge(cfg, c) -- first read, or a charge just landed
+                elseif curC < prev and (c.rechargeEnd or 0) <= 0 then
+                    c.rechargeEnd = now + EffRecharge(cfg, c) -- spent from full: recharge starts now
+                elseif (c.rechargeEnd or 0) <= 0 then
+                    c.rechargeEnd = now + EffRecharge(cfg, c) -- below max with no timer: seed it
+                end
+                -- (spent while already recharging, or unchanged: keep the running timer)
                 c.cur = curC
-                c.rechargeEnd = (curC < cap) and (now + EffRecharge(cfg, c)) or 0
                 c.readPrev = curC
             else
                 -- RE-ANCHOR on the readable charge-count RISING EDGE. ChargeState resolves the
@@ -1420,13 +1661,56 @@ PRIO:On("UNIT_POWER_UPDATE", function(unit)
 end)
 
 -- Advance predicted Maelstrom for a cast: spend the real cost, add spec generation.
+-- Resource change log for /prio resourcedebug: every move of the estimate and WHY. Off (free)
+-- unless that window is open.
+function Engine:ResLog(fmt, ...)
+    if not self.resLogOn then return end
+    local P = self.P
+    if not P then return end
+    local log = P.resLog or {}
+    P.resLog = log
+    local ok, s = pcall(string.format, fmt, ...)
+    s = ok and s or fmt
+    local last = log[#log]
+    if last and last.s == s then last.n = (last.n or 1) + 1; last.t = GetTime(); return end
+    log[#log + 1] = { t = GetTime(), s = s }
+    if #log > 14 then table.remove(log, 1) end
+end
+local function rnd(v) return math.floor((v or 0) + 0.5) end
+
+-- A spender's can-afford flag as an ANCHOR, but only once it can be trusted: the flag updates
+-- a beat AFTER our cast lands, so right after a resource-changing cast it still describes the
+-- OLD value (Heart Strike 30 -> 47 still reads "can't afford" -> the anchor would snap 47 back
+-- to 39). Ignore it for ANCHOR_CAST_GRACE after a cast and until a flip has held ANCHOR_SETTLE.
+local ANCHOR_CAST_GRACE, ANCHOR_SETTLE = 0.6, 0.2
+local LINE_CLAMP_SETTLE = 0.6
+function Engine:SettledFlag(spell, now)
+    local P = self.P
+    local ip = API.InsufficientPower(spell)
+    P.anchorFlag = P.anchorFlag or {}
+    local s = P.anchorFlag[spell]
+    if not s or s.v ~= ip then s = { v = ip, since = now }; P.anchorFlag[spell] = s end
+    if ip == nil then return nil end
+    if now - s.since < ANCHOR_SETTLE then return nil end
+    if now - (P.lastResCastT or -100) < ANCHOR_CAST_GRACE then return nil end
+    return ip
+end
+
 function Engine:ApplyMaelstrom(P, sid, key)
     P.maelstrom = P.maelstrom or 0
     local cap = P.maelstromMax or (spec and spec.maelstromMax) or 150
     if spec and spec.ResourceDelta then
         local ok, delta = pcall(spec.ResourceDelta, spec, key, sid, { maelstrom = P.maelstrom })
         if ok and type(delta) == "number" then
+            local before = P.maelstrom
             P.maelstrom = math.max(0, math.min(cap, P.maelstrom + delta))
+            -- UNANCHORED twin (debug comparison): only your casts + lone gain ticks, never
+            -- clamped by anchors or audio bands. Synced to the real value when it reads.
+            if P.rawEst then P.rawEst = math.max(0, math.min(cap, P.rawEst + delta)) end
+            if delta ~= 0 then
+                P.lastResCastT = GetTime()
+                self:ResLog("cast %s %+d: %d -> %d", (sid and API.SpellName(sid)) or tostring(key), delta, rnd(before), rnd(P.maelstrom))
+            end
             return
         end
     end
@@ -1444,6 +1728,370 @@ function Engine:ApplyMaelstrom(P, sid, key)
         gen = (ok and type(g) == "number") and g or nil
     end
     if gen then P.maelstrom = math.min(cap, P.maelstrom + gen) end
+end
+
+--------------------------------------------------------------------------------
+-- SECRET RESOURCE TRACKING from two clean signals (Blood's Runic Power):
+--   * ENERGIZE TICKS (spec.energizeTick): floating combat text fires COMBAT_TEXT_UPDATE
+--     "ENERGIZE" on every gain. The amount is secret, but the tick isn't. A tick near one of
+--     our own generator casts is that cast's gain (already modelled); a LONE tick is passive
+--     income the cast model misses (Runic Attenuation from auto attacks) -> + gain.
+--   * AUDIO LINES (spec.resourceLines): Audio Assist "Say Your <Power>: Every N%" calls
+--     CheckShouldAnnouncePercent exactly when the real value crosses a line. Direction comes
+--     from us: a spender cast (Death Strike) at that moment = down, otherwise up. We keep the
+--     BAND (which pair of lines the value sits between) -- exact while no crossing is missed --
+--     and clamp the estimate into it every tick, so drift never builds up.
+-- Lines: bands count down from 100% (Blizzard's GetPercentageBand) and percent = ceil(v/max),
+-- so a line sits at p = 100 - k*N (k = 1, 2, ...) and "above it" means value > p*max/100.
+--------------------------------------------------------------------------------
+local function ResourceLines(T, M)
+    if not (T and T > 0 and M and M > 0) then return nil end
+    local L, k = {}, 1
+    while 100 - k * T >= 0 do L[#L + 1] = (100 - k * T) * M / 100; k = k + 1 end
+    table.sort(L)
+    return L
+end
+local function BandOf(L, v)
+    local b = 0
+    for i = 1, #L do if v > L[i] then b = i end end
+    return b
+end
+-- band b holds values in (L[b], L[b+1]] -> integer range lo..hi
+local function BandRange(L, b, M)
+    local lo = (b >= 1) and (math.floor(L[b]) + 1) or 0
+    local hi = (b < #L) and math.floor(L[b + 1]) or M
+    return lo, hi
+end
+Engine.ResourceLines, Engine.BandOf, Engine.BandRange = ResourceLines, BandOf, BandRange
+
+function Engine:LineState()
+    local P = self.P
+    P.rl = P.rl or { pending = {}, downs = {}, crossings = 0, ups = 0, downsSeen = 0, missed = 0 }
+    return P.rl
+end
+
+-- Hooked from the audio alert manager (API.PowerLineHook): one call per band change.
+function Engine:OnPowerLine(powerType, t)
+    local cfg = spec and spec.resourceLines
+    if not cfg or powerType ~= cfg.power then return end
+    local rl = self:LineState()
+    -- readable at that moment (out of combat) -> the sync covers it; don't replay it later
+    local readable = API.Power(cfg.power) ~= nil
+    rl.pending[#rl.pending + 1] = { t = t or GetTime(), skip = readable }
+end
+
+-- From UNIT_SPELLCAST_SUCCEEDED: remember generator casts (energize ticks near them are
+-- theirs) and spender casts (an audio crossing near them is a DOWN crossing).
+function Engine:NoteResourceCast(key, sid)
+    if not spec then return end
+    local now = GetTime()
+    if spec.energizeTick and spec.ResourceDelta then
+        local ok, d = pcall(spec.ResourceDelta, spec, key, sid, { maelstrom = self.P.maelstrom or 0 })
+        if ok and type(d) == "number" and d > 0 then
+            local g = self.P.gainCasts or {}
+            self.P.gainCasts = g
+            g[#g + 1] = now
+            if #g > 6 then table.remove(g, 1) end
+            -- Per-cast tick tally: how many energize ticks this cast produced. For a per-target
+            -- gain (Heartbreaker: +2 per target hit, one energize each) the tick count IS the
+            -- number of targets hit -> correct the enemy-count guess once the ticks are in.
+            local ptc = spec.energizeTick.perTarget
+            local ct = self.P.castTicks or {}
+            self.P.castTicks = ct
+            local entry = { t = now, key = key, sid = sid, n = 0 }
+            if ptc and ptc.keys[key] and (not ptc.active or ptc.active()) then
+                entry.perTarget = true
+                entry.modeled = (ptc.gain or 0) * math.min(ptc.cap or 5, self:GuessTargets(key))
+            end
+            ct[#ct + 1] = entry
+            if #ct > 8 then table.remove(ct, 1) end
+        end
+    end
+    local cfg = spec.resourceLines
+    if cfg and cfg.downKeys and cfg.downKeys[key] then
+        local rl = self:LineState()
+        rl.downs[#rl.downs + 1] = now
+        if #rl.downs > 4 then table.remove(rl.downs, 1) end
+    end
+end
+
+-- COMBAT_TEXT_UPDATE ENERGIZE: queue it; resolved in BuildState once the cast event that
+-- may own it has had a moment to arrive (either can come first).
+function Engine:OnEnergizeTick(t)
+    local et = spec and spec.energizeTick
+    if not et or not spec.resource then return end
+    if API.Power(spec.resource) ~= nil then return end      -- readable: synced instead
+    local P = self.P
+    P.etPending = P.etPending or {}
+    P.etPending[#P.etPending + 1] = t or GetTime()
+    P.lastEnergizeT = t or GetTime()
+end
+
+function Engine:ResolveEnergizeTicks(now, cap)
+    local et = spec and spec.energizeTick
+    local P = self.P
+    local q = P.etPending
+    if not (et and q and #q > 0) then return end
+    local win = et.castWindow or 0.4
+    local keep = {}
+    for _, t in ipairs(q) do
+        if now - t < 0.1 then
+            keep[#keep + 1] = t
+        else
+            local owned = false
+            for _, c in ipairs(P.gainCasts or {}) do
+                if t >= c - 0.1 and t <= c + win then owned = true; break end
+            end
+            if owned then
+                -- credit the LATEST cast whose window holds it
+                local ct = P.castTicks or {}
+                for i = #ct, 1, -1 do
+                    local e = ct[i]
+                    if not e.done and t >= e.t - 0.1 and t <= e.t + win then e.n = e.n + 1; break end
+                end
+            end
+            P.etTicks = (P.etTicks or 0) + 1
+            if owned then
+                P.etOwned = (P.etOwned or 0) + 1
+            else
+                P.etLone = (P.etLone or 0) + 1
+                local before = P.maelstrom or 0
+                P.maelstrom = math.min(cap, before + (et.gain or 0))
+                if P.rawEst then P.rawEst = math.min(cap, P.rawEst + (et.gain or 0)) end
+                self:ResLog("lone gain tick +%d: %d -> %d", et.gain or 0, rnd(before), rnd(P.maelstrom))
+            end
+        end
+    end
+    P.etPending = keep
+end
+
+-- Targets a per-target generator will hit: what its last cast MEASURED (tick count), if
+-- recent, else the nameplate enemy count. The pack rarely changes between two Heart Strikes.
+local MEASURED_TARGETS_MAX_AGE = 12
+function Engine:GuessTargets(key)
+    local m = self.P and self.P.measuredTargets and self.P.measuredTargets[key]
+    if m and GetTime() - m.t <= MEASURED_TARGETS_MAX_AGE then return m.n end
+    return math.max(1, API.EnemyCount() or 1)
+end
+
+-- Once a generator cast's tick window has closed: log how many ticks it made, and for a
+-- per-target gain replace the enemy-count guess with the measured target count (ticks - 1:
+-- one tick for the base gain, one per target hit).
+function Engine:FinalizeCastTicks(now, cap)
+    local et = spec and spec.energizeTick
+    local P = self.P
+    local ct = P.castTicks
+    if not (et and ct) then return end
+    local win = et.castWindow or 0.4
+    for _, e in ipairs(ct) do
+        if not e.done and now - e.t > win + 0.15 then
+            e.done = true
+            local name = (e.sid and API.SpellName(e.sid)) or tostring(e.key)
+            local ptc = et.perTarget
+            if e.perTarget and ptc and e.n >= 2 then
+                local targets = math.min(ptc.cap or 5, math.max(1, e.n - 1))
+                local actual = (ptc.gain or 0) * targets
+                local fix = actual - (e.modeled or 0)
+                P.measuredTargets = P.measuredTargets or {}
+                P.measuredTargets[e.key] = { n = targets, t = now }
+                if fix ~= 0 then
+                    local before = P.maelstrom or 0
+                    P.maelstrom = math.max(0, math.min(cap, before + fix))
+                    if P.rawEst then P.rawEst = math.max(0, math.min(cap, P.rawEst + fix)) end
+                    self:ResLog("%s: %d ticks = %d target(s) -> %+d: %d -> %d", name, e.n, targets, fix, rnd(before), rnd(P.maelstrom))
+                else
+                    self:ResLog("%s: %d ticks = %d target(s), as modelled", name, e.n, targets)
+                end
+            else
+                self:ResLog("%s: %d tick(s)", name, e.n)
+            end
+        end
+    end
+    while ct[1] and ct[1].done do table.remove(ct, 1) end
+end
+
+-- A crossing moved the value from band b in direction dir (+1/-1) by at least one line, maybe
+-- more (the alert fires once per update, however many lines it cleared). Candidates reach as
+-- far as the biggest single change (MAX_RES_JUMP) can go; the one nearest v wins, ties to the
+-- smallest jump.
+local MAX_RES_JUMP = 45
+function Engine:PickJumpBand(L, M, b, dir, v)
+    local spacing = (#L >= 2) and (L[2] - L[1]) or M
+    local jumps = math.max(1, math.ceil(MAX_RES_JUMP / math.max(1, spacing)))
+    local best, bestD
+    for k = 1, jumps do
+        local nb = b + dir * k
+        if nb < 0 or nb > #L then break end
+        local lo, hi = BandRange(L, nb, M)
+        local dist = (v < lo) and (lo - v) or ((v > hi) and (v - hi) or 0)
+        if bestD == nil or dist < bestD then best, bestD = nb, dist end
+    end
+    return best
+end
+
+-- Resolve queued crossings, then clamp the estimate into the band. realV = a real read
+-- (out of combat) -> re-seed the band exactly.
+function Engine:ApplyResourceLines(now, realV, cap)
+    local cfg = spec and spec.resourceLines
+    local P = self.P
+    if not cfg then return end
+    local rl = self:LineState()
+    local T = API.PowerLineThreshold and API.PowerLineThreshold(cfg.power)
+    local M = P.maelstromMax or spec.maelstromMax
+    if T ~= rl.T or M ~= rl.M then
+        rl.T, rl.M, rl.L = T, M, ResourceLines(T, M)
+        rl.b = nil
+    end
+    local L = rl.L
+    if not L then rl.b = nil; rl.pending = {}; return end
+    if realV ~= nil then
+        local nb = BandOf(L, realV)
+        if nb ~= rl.b then
+            local lo, hi = BandRange(L, nb, M)
+            self:ResLog("real read %d -> band %d-%d", rnd(realV), lo, hi)
+        end
+        rl.b = nb
+        rl.inferred = nil
+        rl.pending = {}
+        return
+    end
+    local keep = {}
+    for _, c in ipairs(rl.pending) do
+        if c.skip then
+            -- happened while readable: already in the seed
+        else
+            local down = false
+            for i, d in ipairs(rl.downs) do
+                if math.abs(d - c.t) <= 0.5 then down = true; table.remove(rl.downs, i); break end
+            end
+            if not down and now - c.t < 0.15 then
+                keep[#keep + 1] = c                       -- wait a beat for a spender cast
+            else
+                rl.crossings = rl.crossings + 1
+                rl.lastT, rl.lastDir = c.t, down and "down" or "up"
+                local prevB = rl.b
+                if rl.b == nil then
+                    -- No band yet, but a crossing means RP is RIGHT AT a line now. Take the line
+                    -- nearest the estimate, skipping any the settled afford flag rules out.
+                    local v = P.maelstrom or 0
+                    local a = spec.resourceAnchors and spec.resourceAnchors[1]
+                    local cost = a and (type(a.cost) == "function" and a.cost() or a.cost)
+                    local ip = a and self:SettledFlag(a.spell, now)
+                    local best, bestD
+                    for i = 1, #L do
+                        local nb = down and (i - 1) or i
+                        local lo, hi = BandRange(L, nb, M)
+                        local okFlag = not (cost and ((ip == true and lo >= cost) or (ip == false and hi < cost)))
+                        local d = math.abs(L[i] - v)
+                        if okFlag and (bestD == nil or d < bestD) then best, bestD = nb, d end
+                    end
+                    if best then
+                        rl.b, rl.inferred = best, true
+                        local lo, hi = BandRange(L, best, M)
+                        self:ResLog("line %s, no band: nearest to %d -> band %d-%d (inferred)", down and "down" or "up", rnd(v), lo, hi)
+                    else
+                        rl.missed = rl.missed + 1
+                        self:ResLog("line %s, but no band yet -> ignored", down and "down" or "up")
+                    end
+                elseif down then
+                    rl.downsSeen = rl.downsSeen + 1
+                    -- one spend can cross several lines (one alert per update): pick the band the
+                    -- estimate is in, nearest first
+                    rl.b = self:PickJumpBand(L, M, rl.b, -1, P.maelstrom or 0)   -- nil at the bottom
+                else
+                    rl.ups = rl.ups + 1
+                    -- same going up (a 5-target Vampiric Strike can clear two 10% lines)
+                    if rl.b >= #L then rl.b = nil                               -- past the top: lost
+                    else rl.b = self:PickJumpBand(L, M, rl.b, 1, P.maelstrom or 0) end
+                end
+                if prevB ~= nil then
+                    if rl.b == nil then
+                        self:ResLog("line %s past the end -> band lost", down and "down" or "up")
+                    else
+                        local lo, hi = BandRange(L, rl.b, M)
+                        self:ResLog("line %s%s -> band %d-%d", down and "down" or "up", down and " (Death Strike)" or "", lo, hi)
+                    end
+                end
+            end
+        end
+    end
+    rl.pending = keep
+    if rl.b == nil then return end
+    local lo, hi = BandRange(L, rl.b, M)
+    -- Self-check against Death Strike's CLEAN can-afford flag: a band that disagrees is wrong
+    -- (a missed crossing) -> forget it until the next real read.
+    if spec.resourceAnchors then
+        for _, a in ipairs(spec.resourceAnchors) do
+            local cost = type(a.cost) == "function" and a.cost() or a.cost
+            local ip = self:SettledFlag(a.spell, now)
+            if cost and ((ip == true and lo >= cost) or (ip == false and hi < cost)) then
+                rl.b = nil; rl.conflicts = (rl.conflicts or 0) + 1
+                self:ResLog("band %d-%d vs %s (%s %d) -> band dropped", lo, hi, API.SpellName(a.spell) or "spender",
+                    ip and "can't afford" or "affordable", cost)
+                return
+            end
+        end
+    end
+    -- Clamp only once things have SETTLED. A cast (or gain tick) that pushes the value over a
+    -- line is seen BEFORE its crossing (which waits a beat for a spender) -- clamping in that gap
+    -- threw the gain away (Heart Strike 99 -> 116 clamped to 100, then the crossing could only
+    -- lift it to 101). Same for the per-target tick correction that lands ~0.5s after a cast.
+    P.resourceSource = "lines"
+    local lastEv = math.max(P.lastResCastT or -100, P.lastEnergizeT or -100)
+    local busy = now - lastEv < LINE_CLAMP_SETTLE or #rl.pending > 0
+        or (P.etPending and #P.etPending > 0)
+    if not busy then
+        for _, e in ipairs(P.castTicks or {}) do if not e.done then busy = true; break end end
+    end
+    if busy then return end
+    local before = P.maelstrom or 0
+    P.maelstrom = math.max(lo, math.min(hi, before))
+    if rnd(before) ~= rnd(P.maelstrom) then
+        self:ResLog("band %d-%d clamp: %d -> %d", lo, hi, rnd(before), rnd(P.maelstrom))
+    end
+end
+
+-- Pull start with no band (RP never read clean): RP drains to 0 out of combat, so after
+-- cfg.restSeconds out of combat with no generator cast, the pull starts in the bottom band.
+function Engine:SeedRestingLines(now)
+    local cfg = spec and spec.resourceLines
+    local P = self.P
+    if not (cfg and P) then return end
+    local rl = self:LineState()
+    if rl.b ~= nil then return end
+    local rest = cfg.restSeconds or 30
+    if now - (P.oocSince or self.loadT or now) < rest then return end
+    local g = P.gainCasts
+    if g and g[#g] and now - g[#g] < rest then return end
+    local T = API.PowerLineThreshold and API.PowerLineThreshold(cfg.power)
+    local M = P.maelstromMax or spec.maelstromMax or API.SafeNum(API.PowerMax(cfg.power))
+    local L = ResourceLines(T, M)
+    if not L then return end
+    rl.T, rl.M, rl.L = T, M, L
+    rl.b = BandOf(L, 0)
+    rl.pending = {}
+    rl.seededRest = true
+    rl.inferred = nil
+    P.maelstrom = 0
+    P.rawEst, P.rawEstSrc = 0, "rest"
+    self:ResLog("pull after %ds at rest -> start at 0", rest)
+end
+
+-- "Resource above N (audio line)": primary = the tracked band (a fact); queued slots = the
+-- look-ahead estimate, but only while the band is live. nil = unknown (debug "open").
+function Engine:ResourceAboveLine(v, S)
+    local cfg = spec and spec.resourceLines
+    if not cfg then return nil end
+    local rl = self.P.rl
+    local live = rl and rl.b ~= nil and rl.L ~= nil
+    if S and S._slot and S._slot > 1 then
+        if not live and not S.maelstromReadable then return nil end
+        return (S.maelstrom or 0) > v
+    end
+    local real = API.Power(cfg.power)
+    if real ~= nil then return real > v end
+    if not live then return nil end
+    return rl.b >= 1 and rl.L[rl.b] >= v
 end
 
 --------------------------------------------------------------------------------
@@ -1531,22 +2179,58 @@ local function BuildState(self, mode, enemies)
             P.resourceSource = "percent"
         end
     end
-    if realMs ~= nil then P.maelstrom = realMs end
+    if realMs ~= nil and P.pullSnap then
+        local s = P.pullSnap
+        P.pullSnap = nil
+        -- only a prompt read counts (RP drains out of combat)
+        if now - s.t <= 1.5 then
+            local c = { real = realMs, t = now }
+            if s.lo then c.lo, c.hi, c.bandOk = s.lo, s.hi, realMs >= s.lo and realMs <= s.hi end
+            if s.est then c.estErr = rnd(s.est) - realMs end
+            if s.twin then c.twinErr = rnd(s.twin) - realMs end
+            P.lastPullCheck = c
+            self:ResLog("PULL CHECK real %d | band %s | engine %s | casts+ticks %s", realMs,
+                c.lo and (("%d-%d %s"):format(c.lo, c.hi, c.bandOk and "ok" or "WRONG")) or "none",
+                c.estErr and ("%+d"):format(c.estErr) or "?", c.twinErr and ("%+d"):format(c.twinErr) or "?")
+        end
+    end
+    if realMs ~= nil then P.maelstrom = realMs; P.rawEst = realMs; P.rawEstSrc = "read" end
     -- AFFORDABILITY ANCHORS (spec.resourceAnchors): with no read, clamp the prediction to the
     -- game's CLEAN insufficient-power flag on spenders of known cost -- "can't afford" means
     -- below the cost, "can afford" means at least the cost. Bounds the drift either way.
     if realMs == nil and spec.resourceAnchors then
         for _, a in ipairs(spec.resourceAnchors) do
             local cost = type(a.cost) == "function" and a.cost() or a.cost
-            local ip = API.InsufficientPower(a.spell)
+            local ip = self:SettledFlag(a.spell, now)
+            local before = P.maelstrom or 0
             if cost and ip == true then
-                P.maelstrom = math.min(P.maelstrom or 0, cost - 1)
+                P.maelstrom = math.min(before, cost - 1)
                 P.resourceSource = "anchored"
             elseif cost and ip == false then
-                P.maelstrom = math.max(P.maelstrom or 0, cost)
+                P.maelstrom = math.max(before, cost)
                 P.resourceSource = "anchored"
             end
+            if rnd(before) ~= rnd(P.maelstrom) then
+                self:ResLog("anchor %s %s: %d -> %d", API.SpellName(a.spell) or "spender",
+                    ip and ("can't afford (<" .. cost .. ")") or ("affordable (>=" .. cost .. ")"), rnd(before), rnd(P.maelstrom))
+            end
         end
+    end
+
+    -- Energize ticks + audio lines (Blood RP): lone gain ticks add passive income, line
+    -- crossings pin the estimate into its band. Out of combat the real read re-seeds.
+    if spec.energizeTick or spec.resourceLines then
+        local capT = P.maelstromMax or spec.maelstromMax or 150
+        if realMs == nil then
+            self:ResolveEnergizeTicks(now, capT)
+            self:FinalizeCastTicks(now, capT)
+        else
+            P.etPending = nil; P.castTicks = nil
+        end
+        if spec.resourceLines and API.PowerLineHook then
+            API.PowerLineHook(function(pt, t) Engine:OnPowerLine(pt, t) end)
+        end
+        self:ApplyResourceLines(now, realMs, capT)
     end
 
     -- PASSIVE Maelstrom accrual (spec.maelstromPassive, e.g. Flame Shock DoT ticks):
@@ -1993,6 +2677,230 @@ function Engine:SyncStacks(now)
     end
 end
 
+--------------------------------------------------------------------------------
+-- STACKS FROM MAX HEALTH (spec.healthStacks). Some talents tie max health to a buff's
+-- stack count (Blood's Foul Bulwark: +1% max health per Bone Shield charge). Current
+-- health is secret, but MAX health reads clean in combat -- so the count can be followed
+-- through max-health CHANGES:
+--   * one charge = one step of max / (100 + count): a +-1..maxStep integer number of
+--     steps (within tolerance) is a stack change;
+--   * anything else (Vampiric Blood +30%, Rallying Cry, a stamina proc, Fortitude) is a
+--     foreign modifier: absorbed, count unchanged. The step is recomputed from the CURRENT
+--     max, so it stays right while a multiplicative modifier is up.
+--   * clean anchors re-seat the count: the aura reading cleanly ABSENT = 0, and each
+--     cfg.anchors[aura] = n fires on that aura's FALLING edge (Ossuary dropping = 4).
+-- Unknown until the first anchor; nil whenever it can't be trusted.
+--   cfg = { aura, talent, max, maxStep, tol, anchors = { [auraID] = n } }
+--------------------------------------------------------------------------------
+local function HSState() Engine.P.hs = Engine.P.hs or { anchorPrev = {} }; return Engine.P.hs end
+
+local function HSTalented(cfg)
+    if not cfg.talent then return true end
+    local t = API.IsTalentSelected(cfg.talent)
+    if t == nil then t = API.IsKnown(cfg.talent) end
+    return t and true or false
+end
+
+function Engine:HealthStacks(sid)
+    local cfg = spec and spec.healthStacks
+    if not (cfg and sid == cfg.aura) then return nil end
+    if not HSTalented(cfg) then return nil end
+    local h = self.P and self.P.hs
+    return h and h.count or nil
+end
+
+-- Fold one max-health reading into the count. `m` must be a clean number.
+-- Two step-size hypotheses, because a foreign modifier can stack either way:
+--   A) multiplicative (step scales with it): prev / (100 + count)
+--   B) additive (step stays 1% of the unbuffed base): the last CONFIRMED step size
+-- The one landing closer to a whole number of charges (within tol) wins.
+-- How big a GAIN may count as stacks right now. Large gains only come from our own casts
+-- (Blood: Marrowrend +3, Death's Caress +2, DRW +5, and more while the rune weapon mirrors),
+-- so without a recent gain cast only a small step counts -- a stamina proc can't pose as
+-- charges. cfg: maxStep (no cast), castStep (<= castWindow s after a gainCasts cast),
+-- boostStep (also while boostAura is up).
+local function HSGainLimit(cfg, h)
+    -- Inside the boost aura (Blood: Dancing Rune Weapon -- including weapons Dance of Midnight
+    -- summons with no cast, possibly several at once, each copying Bone Shield gains), big
+    -- gains count with or without a cast of ours.
+    if cfg.boostAura and API.IsAuraActive(cfg.boostAura) == true then
+        return cfg.boostStep or cfg.castStep or 5
+    end
+    local now = GetTime()
+    local recent = h.gainCastAt and (now - h.gainCastAt) <= (cfg.castWindow or 1.0)
+    if recent then return cfg.castStep or 5 end
+    return cfg.maxStep or 2
+end
+
+local function HSApply(cfg, h, n, step)
+    local newC = h.count + n
+    if n < 0 then
+        -- Consumed by melee (one charge per attack) -- unless this is the shield TIMING
+        -- OUT: everything left gone at once (more than 2) or the predicted timer ran out.
+        local rem = Engine:AuraRemaining(cfg.aura)
+        local expiry = newC == 0 and (-n > 2 or (rem ~= nil and rem < 1))
+        if not expiry then
+            h.losses = h.losses or {}
+            local now = GetTime()
+            for _ = 1, -n do h.losses[#h.losses + 1] = now end
+        end
+    end
+    if n > 0 and h.expect then h.expect.got = h.expect.got + n end
+    h.count = newC; h.lastStackAt = GetTime()
+    if step then h.unit = step end
+end
+
+-- Fold one max-health reading into the count. `m` must be a clean number.
+-- Two step-size hypotheses, because a foreign modifier can stack either way:
+--   A) multiplicative (step scales with it): prev / (100 + count)
+--   B) additive (step stays 1% of the unbuffed base): the last CONFIRMED step size
+-- The one landing closer to a whole number of charges (within tol) wins.
+function Engine:HealthStacksObserve(m)
+    local cfg = spec and spec.healthStacks
+    if not (cfg and m) then return end
+    local h = HSState()
+    local prev = h.max
+    h.max = m
+    if h.expect and prev and m > prev then h.expect.rose = true end
+    if prev == nil or m == prev or h.count == nil then return end
+    local maxGain = math.max(cfg.boostStep or 0, cfg.castStep or 0, cfg.maxStep or 2)
+    local maxLoss = cfg.maxLoss or 5
+    local best, bestErr, bestStep
+    for _, step in ipairs({ prev / (100 + h.count), h.unit }) do
+        if step and step > 0 then
+            local k = (m - prev) / step
+            local n = (k >= 0) and math.floor(k + 0.5) or -math.floor(-k + 0.5)
+            local err = math.abs(k - n)
+            local c = h.count + n
+            if n ~= 0 and n <= maxGain and -n <= maxLoss and err <= (cfg.tol or 0.3)
+                and c >= 0 and c <= (cfg.max or 10) and (bestErr == nil or err < bestErr) then
+                best, bestErr, bestStep = n, err, math.abs(m - prev) / math.abs(n)
+            end
+        end
+    end
+    if best and (best < 0 or best <= HSGainLimit(cfg, h)) then
+        h.pending = nil
+        HSApply(cfg, h, best, bestStep)
+        return
+    end
+    if best then
+        -- A big gain with no gain cast seen yet: the max-health event can beat the cast
+        -- event by a frame. Hold it; the cast hook applies it if the cast lands in time.
+        h.pending = { n = best, at = GetTime(), step = bestStep }
+        return
+    end
+    -- Foreign modifier (or an unexplainable jump): keep the count, rebase on the new max.
+    h.foreignAt = GetTime()
+end
+
+-- Cast hook: our own Bone Shield-gaining cast. Opens the big-gain window and applies a
+-- gain the max-health event reported a moment early.
+function Engine:HealthStacksOnCast(key)
+    local cfg = spec and spec.healthStacks
+    if not (cfg and cfg.gainCasts and key and cfg.gainCasts[key]) then return end
+    Engine:HealthStacksGainEvent(key)
+end
+
+-- A Bone Shield gain source just happened (our cast, or the boost aura appearing): open the
+-- big-gain window and apply a gain the max-health event reported a moment early.
+function Engine:HealthStacksGainEvent(key)
+    local cfg = spec and spec.healthStacks
+    if not cfg then return end
+    local h = HSState()
+    h.gainCastAt, h.gainCastKey = GetTime(), key
+    -- Cap inference: a generator with a FIXED yield (cfg.capYield) that then gains less than
+    -- that means Bone Shield hit its cap. Judged once the window closes (UpdateHealthStacks).
+    local want = cfg.capYield and cfg.capYield[key]
+    if want then h.expect = { want = want, got = 0, at = GetTime(), rose = false } end
+    local p = h.pending
+    if p and h.count and (GetTime() - p.at) <= (cfg.pendingWindow or 0.5) and p.n <= HSGainLimit(cfg, h) then
+        h.pending = nil
+        HSApply(cfg, h, p.n, p.step)
+    end
+end
+
+-- Charges consumed in the last `window` seconds (default cfg.lossWindow). nil = the count
+-- isn't anchored (we can't tell a loss from noise yet).
+function Engine:HealthStacksLost(sid, window)
+    local cfg = spec and spec.healthStacks
+    if not (cfg and sid == cfg.aura) or self:HealthStacks(sid) == nil then return nil end
+    local h = self.P.hs
+    window = window or cfg.lossWindow or 5
+    local now, n, keep = GetTime(), 0, {}
+    for _, t in ipairs(h.losses or {}) do
+        if now - t <= 30 then keep[#keep + 1] = t end
+        if now - t <= window then n = n + 1 end
+    end
+    h.losses = keep
+    return n
+end
+
+-- Per-tick: read max health, apply the clean anchors.
+-- LOW HEALTH latch: remember the last time Blizzard's low-health flash was showing, so a
+-- pulsing/briefly-hidden flash still reads as "low" for a few seconds.
+function Engine:UpdateLowHealth()
+    if API.HealthPulseHook then API.HealthPulseHook() end
+    local w = API.LowHealthWarning()
+    if w == true then self.lowHealthAt = GetTime() end
+    self.lowHealthReadable = (w ~= nil)
+end
+
+-- true while the flash is up or was up within `window` seconds; false when it can't be read.
+function Engine:LowHealthRecent(window)
+    if not self.lowHealthReadable then
+        if API.LowHealthWarning() == nil then return false end
+    end
+    if API.LowHealthWarning() == true then self.lowHealthAt = GetTime(); return true end
+    return self.lowHealthAt ~= nil and (GetTime() - self.lowHealthAt) <= (window or 3)
+end
+
+function Engine:UpdateHealthStacks()
+    local cfg = spec and spec.healthStacks
+    if not cfg then return end
+    if not HSTalented(cfg) then self.P.hs = nil; return end
+    local h = HSState()
+    local m = API.MaxHealth and API.MaxHealth()
+    if m then self:HealthStacksObserve(m) end
+    if cfg.boostAura then
+        local b = API.IsAuraActive(cfg.boostAura)
+        if b == true and h.boostPrev ~= true then self:HealthStacksGainEvent("boost") end
+        if b ~= nil then h.boostPrev = b end
+    end
+    -- Cap inference (see HealthStacksGainEvent): the window after a fixed-yield generator
+    -- closed with less gain than it gives -> we're at the cap. With no count yet, only "no
+    -- increase at all" says so (a partial gain can't be measured without a count).
+    local e = h.expect
+    if e and (GetTime() - e.at) > (cfg.capWindow or 1.0) then
+        h.expect = nil
+        if h.pending == nil then
+            if h.count ~= nil and e.got < e.want then
+                h.count = cfg.max or 12; h.anchoredAt = GetTime(); h.cappedAt = GetTime()
+            elseif h.count == nil and not e.rose then
+                h.count = cfg.max or 12; h.anchoredAt = GetTime(); h.cappedAt = GetTime()
+                if h.max then h.unit = h.max / (100 + h.count) end
+            end
+        end
+    end
+    local up = API.IsAuraActive(cfg.aura)
+    if up == false then
+        h.count = 0; h.anchoredAt = GetTime()
+        if h.max then h.unit = h.max / 100 end    -- unbuffed 1% step (if nothing foreign is up)
+    end
+    for aid, n in pairs(cfg.anchors or {}) do
+        local a = API.IsAuraActive(aid)
+        if h.anchorPrev[aid] == true and a == false and up == true then
+            h.count = n; h.anchoredAt = GetTime()
+        end
+        if a ~= nil then h.anchorPrev[aid] = a end
+    end
+end
+
+PRIO:On("UNIT_MAXHEALTH", function(unit)
+    if unit ~= "player" then return end
+    local m = API.MaxHealth and API.MaxHealth()
+    if m then Engine:HealthStacksObserve(m) end
+end)
+
 local function ApplyEffects(sim, key)
     -- Predicted stacks advance for every cast, independent of spellEffects.
     if sim.stacks then Engine:AdvanceStacks(sim.stacks, key) end
@@ -2130,6 +3038,19 @@ local function SimGCD(m)
     return math.max(0.75, (m.gcd or 1.5) / (1 + h / 100))
 end
 
+-- One GCD of sim time for specs without a rune model (same haste formula).
+local function SlotGCD()
+    local m = spec and spec.runeModel
+    return SimGCD(m or {})
+end
+
+-- Advance the look-ahead CLOCK (sim.t = seconds from now at which the next slot is judged).
+-- With a real rune timeline ApplyRunes already stepped runeElapsed by one GCD; follow it.
+local function AdvanceClock(sim)
+    if sim.runeRecharge and sim.runeElapsed then sim.t = sim.runeElapsed
+    else sim.t = (sim.t or 0) + SlotGCD() end
+end
+
 local function ApplyRunes(sim, key)
     if sim.runes == nil then return end
     local m = spec and spec.runeModel
@@ -2245,6 +3166,8 @@ function Engine:Evaluate()
     -- Correct cast-predicted stack counters from the real buff BEFORE the state and the
     -- look-ahead copy them, so both the primary and the queue start from the same count.
     self:SyncStacks(GetTime())
+    self:UpdateHealthStacks()
+    self:UpdateLowHealth()
     local exMode = spec.executeMode and spec.executeMode[mode]
     if exMode and self:InExecuteRange() then mode = exMode end
     -- Phase overlay (generic): swap to the mode's phase variant (st -> st_meta, aoe ->
@@ -2299,6 +3222,22 @@ function Engine:Evaluate()
     if Engine.P.stacks then for k, v in pairs(Engine.P.stacks) do sim.stacks[k] = v end end
     S._sim = sim.aura
     S._simStacks = sim.stacks
+    S._simUsedCharges = usedCharges   -- charges spent earlier in this look-ahead (chargesFull)
+    -- Max-health Bone Shield count for the look-ahead (nil = unknown -> conditions fail closed).
+    local hsCfg = spec.healthStacks
+    S._simHS = hsCfg and self:HealthStacks(hsCfg.aura) or nil
+    -- Melee loss rate (charges/sec) measured over the last 5s, eaten per queued GCD.
+    local hsLossRate = 0
+    if S._simHS ~= nil then
+        local lost = self:HealthStacksLost(hsCfg.aura, 5)
+        hsLossRate = (lost or 0) / 5
+    end
+    local function AdvanceHS(key)
+        if S._simHS == nil then return end
+        local y = hsCfg.capYield and key and hsCfg.capYield[key]
+        local v = S._simHS + (y or 0) - hsLossRate * SlotGCD()
+        S._simHS = math.max(0, math.min(hsCfg.max or 12, v))
+    end
     local simCastKeys = {}   -- spec keys 'cast' earlier in this look-ahead (in-flight cast + picked slots)
 
     -- If the player is mid-cast, treat that cast as already committed: fold its
@@ -2325,6 +3264,7 @@ function Engine:Evaluate()
                 ApplyEnergy(sim, castKey)
                 ApplyRunes(sim, castKey)
             end
+            AdvanceClock(sim)   -- the in-flight cast occupies the first GCD of the look-ahead
             sim.lastCastKey, sim.lastCastID = castKey, castSid
             local rep, maxC = Repeatable(castSid)
             if maxC then
@@ -2352,6 +3292,13 @@ function Engine:Evaluate()
     -- gate is a guess, so relaxing them to avoid a blank beats leaving the queue short;
     -- Chi and cooldown are real, so they never relax.
     local curSlot = 1   -- queue slot being filled (1 = primary); set by the fill loop below
+    -- "Coming up" primary (spec.timeAwareQueue): when NOTHING is castable now, slot 1 is judged
+    -- at the time the first thing frees up (a rune / charge / cooldown returning) -- like a
+    -- queued slot -- and shown dimmed, instead of an empty strip or an unrelated fallback.
+    local comingUp = false
+    local function QueuedLike() return curSlot > 1 or comingUp end
+    local runesNow = sim.runes   -- live rune count (sim.runes is mutated per slot)
+    sim.t = sim.t or 0
     local function tryCandidate(i, relaxSoft)
         local e   = list[i]
         -- Action node (e.g. "Switch Targets"): no spell, always available (off CD),
@@ -2380,6 +3327,42 @@ function Engine:Evaluate()
         end
 
         local ready = e.ignoreCD or simReady[sid] or API.IsReady(readSid)
+        -- TIME-AWARE look-ahead (spec.timeAwareQueue): a queued slot is sim.t seconds out, so
+        -- judge cooldowns and charges AT THAT TIME, not "right now". A cooldown / next charge
+        -- that finishes by then is ready; a charge spell can't be picked more times than it
+        -- will HAVE charges by then (it used to re-pick a 1-charge Blood Boil every slot).
+        local timeQueued = spec.timeAwareQueue and QueuedLike()
+        if timeQueued then
+            local t = (sim.t or 0) + 0.05
+            if maxC then
+                local c = ChargeCount(readSid)
+                if c ~= nil then
+                    local avail = c
+                    local rem = self:ChargeTimeRemaining(readSid)
+                    if c < maxC and rem and rem <= t then
+                        avail = avail + 1
+                        local key = idToKey[readSid]
+                        local cfg = key and spec.chargeTrack and spec.chargeTrack[key]
+                        local dur = cfg and EffRecharge(cfg, self.P.charges[key]) or nil
+                        if dur and dur > 0 then avail = avail + math.floor((t - rem) / dur) end
+                    end
+                    avail = math.min(maxC, avail)
+                    if (usedCharges[sid] or 0) >= avail then return nil end
+                    if avail > 0 then ready = true end
+                end
+            elseif not ready then
+                local rem = self:CooldownRemaining(readSid)
+                if rem and rem <= t then ready = true end
+                -- Rune-locked, no real cooldown (Heart Strike / Marrowrend read "on cooldown"
+                -- while you can't pay the runes): ready once the SIMULATED runes cover it.
+                local key = idToKey[sid]
+                local ro = spec.runeModel and spec.runeModel.runeOnly
+                if not ready and ro and key and ro[key] and sim.runes ~= nil
+                    and math.floor(sim.runes + 1e-6) >= RuneCost(key) then
+                    ready = true
+                end
+            end
+        end
         -- Primary-resource affordability gate.
         if ready and spec.affordGate and spec.affordGate[idToKey[sid]] then
             -- Preferred: the game's own insufficient-power flag. It reads CLEAN in combat
@@ -2390,7 +3373,13 @@ function Engine:Evaluate()
             --   nil   -> the game hid the flag: fall back to the predicted-resource gate
             --            (below) so we never spam a spender we can't afford.
             local ip = API.InsufficientPower(sid)
-            if ip == true and curSlot == 1 then
+            if timeQueued then
+                -- A queued slot is in the FUTURE: the live flag describes now, before the picks
+                -- ahead of it spent or built anything. Judge it on the simulated resource
+                -- (anchored to the live flag at the start, then advanced per pick).
+                local cost = ResourceCost(idToKey[sid], sid, S)
+                if cost and cost > 0 and (S.maelstrom == nil or S.maelstrom < cost) then ready = false end
+            elseif ip == true and not QueuedLike() then
                 -- Live flag = "can I press it NOW": it governs the primary only. A queued slot is
                 -- 1-2 GCDs out, so it defers to the SIMULATED resource below (builders queued ahead
                 -- of it count; Energy regen is credited per slot). Otherwise a starved moment
@@ -2432,7 +3421,9 @@ function Engine:Evaluate()
         -- Rune look-ahead gate (soft, QUEUED slots only): the primary is already exact via
         -- the live usable flag (which also knows a Crimson Scourge DnD is free); later slots
         -- check the simulated rune count so the strip doesn't stack spenders on one rune.
-        if ready and not relaxSoft and curSlot > 1 and sim.runes ~= nil then
+        -- Time-aware specs keep it HARD (never relaxed): with repeatable rune spenders, a
+        -- relaxed gate would stack Heart Strikes on runes that don't exist.
+        if ready and (not relaxSoft or spec.timeAwareQueue) and QueuedLike() and sim.runes ~= nil then
             local rc = RuneCost(idToKey[sid])
             if rc > 0 and math.floor(sim.runes + 1e-6) < rc then ready = false end
         end
@@ -2445,7 +3436,26 @@ function Engine:Evaluate()
         -- spec keeps the strict check, so a spender that needs a BUILT resource (Maelstrom,
         -- Holy Power, ...) is correctly withheld until you can afford it.
         local usableFn = spec.softPowerUsable and API.UsableOrNoPower or API.IsUsable
-        if not castingNow and not usableFn(readSid) then
+        local usableNow = castingNow or usableFn(readSid)
+        if not usableNow and timeQueued then
+            -- Unusable NOW only for lack of resources (no runes / no Runic Power)? A queued slot
+            -- is judged at sim.t: allow it when the SIMULATED runes and RP cover it then (rune
+            -- returns credited, RP from runes spent earlier in the queue). Strict -- never
+            -- relaxed -- because the live flag already said no. Anything else stays unusable.
+            local key = idToKey[sid]
+            local rc = RuneCost(key)
+            local ro = spec.runeModel and spec.runeModel.runeOnly
+            local runeShort = rc > 0 and ((runesNow ~= nil and math.floor(runesNow + 1e-6) < rc)
+                or (ro and key and ro[key] and not API.IsReady(readSid)))
+            if runeShort or API.UsableOrNoPower(readSid) then
+                local ok = true
+                if rc > 0 and (sim.runes == nil or math.floor(sim.runes + 1e-6) < rc) then ok = false end
+                local cost = (API.HasPowerCost(sid) or spec.ResourceCost) and ResourceCost(key, sid, S) or 0
+                if cost and cost > 0 and (sim.resource == nil or sim.resource < cost) then ok = false end
+                if ok then usableNow = true end
+            end
+        end
+        if not usableNow then
             -- "Just cast" awareness: the LIVE usable flag can't know that a pick earlier in this
             -- queue changes it (Whirling Dragon Punch becomes usable once Rising Sun Kick / Fists
             -- are on cooldown). spec.usableAfter[key] = { EnablerKey = true, ... } lets a QUEUED
@@ -2478,6 +3488,7 @@ function Engine:Evaluate()
         local ik = idToKey[injectSid]
         if ik then
             ApplyEffects(sim, ik); ApplyResourceDelta(sim, ik, injectSid, S); ApplyEnergy(sim, ik); ApplyRunes(sim, ik)
+            AdvanceClock(sim)
             sim.lastCastKey, sim.lastCastID = ik, injectSid
         end
         usedSpell[injectSid] = true
@@ -2486,6 +3497,7 @@ function Engine:Evaluate()
 
     for slot = startSlot, want do
         curSlot = slot
+        S._slot = slot
         S.mote        = sim.mote and true or false
         S.skStacks    = sim.sk or 0
         S.maelstrom   = sim.resource or S.maelstrom
@@ -2505,6 +3517,63 @@ function Engine:Evaluate()
                 end
             end
             if pick then break end
+        end
+        -- Starved primary (spec.timeAwareQueue): nothing castable NOW. Find the first moment
+        -- something frees up (a rune returning, a charge, a cooldown -- within 4s) and judge
+        -- slot 1 there, like a queued slot. The pick is shown dimmed ("coming up").
+        local cameUp = false
+        if not pick and slot == 1 and spec.timeAwareQueue then
+            local times, seen = {}, {}
+            local function addT(t)
+                if t and t > 0 and t <= 4 then
+                    local k = math.floor(t * 100 + 0.5)
+                    if not seen[k] then seen[k] = true; times[#times + 1] = t end
+                end
+            end
+            for _, r in ipairs(sim.runeRecharge or {}) do addT(r) end
+            for i = 1, #list do
+                local lsid = list[i].spell and self:EntrySpellID(list[i])
+                if lsid and not list[i].off then
+                    local rs = ReadSid(lsid)
+                    local rem = self:ChargeTimeRemaining(rs)
+                    if rem == nil and not API.IsReady(rs) then rem = self:CooldownRemaining(rs) end
+                    addT(rem)
+                end
+            end
+            if sim.runeRecharge == nil and runesNow ~= nil then
+                addT(1.0); addT(2.0); addT(3.0)              -- no rune timeline: probe a few steps
+            end
+            table.sort(times)
+            local t0Runes, t0Elapsed = sim.runes, sim.runeElapsed
+            comingUp = true
+            for _, t in ipairs(times) do
+                sim.t, sim.runeElapsed = t, t
+                if runesNow ~= nil then
+                    local back = 0
+                    if sim.runeRecharge then
+                        for _, r in ipairs(sim.runeRecharge) do if r <= t then back = back + 1 end end
+                    else
+                        back = math.floor(t / SlotGCD() * ((spec.runeModel and spec.runeModel.perSlot) or 0))
+                    end
+                    sim.runes = math.min((spec.runeModel and spec.runeModel.max) or 6, runesNow + back)
+                    S.runes = sim.runes
+                end
+                for _, relaxSoft in ipairs({ false, true }) do
+                    for i = 1, #list do
+                        if not usedRow[i] then
+                            pick = tryCandidate(i, relaxSoft)
+                            if pick then break end
+                        end
+                    end
+                    if pick then break end
+                end
+                if pick then cameUp = true; break end
+            end
+            comingUp = false
+            if not pick then
+                sim.t, sim.runes, sim.runeElapsed = 0, t0Runes, t0Elapsed
+                S.runes = sim.runes
+            end
         end
         if not pick then break end
         if pick.action then
@@ -2527,10 +3596,17 @@ function Engine:Evaluate()
         -- not the sim) so the display can dim it -- "coming up, not up yet". The primary is
         -- hard-gated castable, so this is only ever true on the queued slots.
         picks[slot].notReady = (API.IsReady(ReadSid(pick.sid)) == false)
+        if cameUp then
+            -- Starved primary: nothing is castable yet -- always shown dimmed.
+            picks[slot].comingUp = true
+            if not (picks[slot].noResource or picks[slot].notReady) then picks[slot].notReady = true end
+        end
         ApplyEffects(sim, fkey)                             -- advance the look-ahead
         ApplyResourceDelta(sim, fkey, pick.sid, S)
         ApplyEnergy(sim, fkey)                              -- spend the Energy floor
         ApplyRunes(sim, fkey)                               -- spend runes, credit one slot of regen
+        AdvanceClock(sim)                                   -- the next slot is one GCD later
+        AdvanceHS(fkey)                                     -- Bone Shield: + yield, - melee
         sim.lastCastKey, sim.lastCastID = fkey, pick.sid    -- "this slot cast" for the next
         if fkey then simCastKeys[fkey] = true end
         -- Cast-triggered cooldown resets: make each (talent-enabled) target ready for the
@@ -2561,6 +3637,9 @@ function Engine:Evaluate()
     end
     S._sim = nil
     S._simStacks = nil
+    S._simUsedCharges = nil
+    S._simHS = nil
+    S._slot = nil
 
     -- Safety net: never go blank in combat. If nothing qualified (e.g. a custom
     -- list with no valid filler), show a known filler, else any known spell.

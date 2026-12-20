@@ -719,7 +719,9 @@ function Options:OpenCondEditorCore(spec, holder, field, selfSid, onChange)
             editor.statusFns[#editor.statusFns + 1] = function(S)
                 if not S then return end
                 local st = Cond.ClauseStatus(cl, S, sid)
-                local col = (st == "pass" and C.accent) or (st == "fail" and { 0.88, 0.41, 0.35 }) or { 0.88, 0.63, 0.23 }
+                -- Fixed status palette (DOTCOL), never the accent: the accent follows the class
+                -- colour, so on a Death Knight "pass" rendered red -- the same as "fail".
+                local col = DOTCOL[st] or DOTCOL.open
                 dot:SetTextColor(col[1], col[2], col[3])
             end
 
@@ -731,15 +733,18 @@ function Options:OpenCondEditorCore(spec, holder, field, selfSid, onChange)
                 sum:SetJustifyH("LEFT"); sum:SetWordWrap(false)
                 sum:SetText("( " .. (Cond.Summary(cl, sid) or "group") .. " )")
             else
-            local typeDD = UI.Dropdown(rowf, 120, Cond.TypesForSpec(spec),
+            local typeDD = UI.Dropdown(rowf, 120, (Cond.TypesMenu or Cond.TypesForSpec)(spec, cl.type),
                 function() return cl.type end,
                 function(v)
                     cl.type = v
                     local m = Cond.TypeMeta(v)
-                    if m and m.needsValue and not cl.v then cl.v = m.def or 1 end
+                    local vo = Cond.ValueOptions and Cond.ValueOptions(v, spec)
+                    if vo and vo[1] then cl.v = vo[1].value             -- the top real line
+                    elseif m and m.needsValue and not cl.v then cl.v = m.def or 1 end
                     if not (m and m.needsSpell) then cl.spell = nil end
                     rebuild(); editorChanged()
                 end)
+            typeDD.menuWidth = 300               -- room for the long named conditions
             typeDD:SetPoint("LEFT", 16, 0)
 
             local meta = Cond.TypeMeta(cl.type)
@@ -781,7 +786,14 @@ function Options:OpenCondEditorCore(spec, holder, field, selfSid, onChange)
                 dd:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
                 anchor = dd
             end
-            if meta and meta.needsValue then
+            local valueOpts = meta and meta.needsValue and Cond.ValueOptions and Cond.ValueOptions(cl.type, spec, cl.v)
+            if valueOpts then
+                -- prebuilt choices (e.g. RP above: only the real audio lines)
+                local vdd = UI.Dropdown(rowf, 150, valueOpts,
+                    function() return cl.v end,
+                    function(v) cl.v = v; rebuild(); editorChanged() end)
+                vdd:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
+            elseif meta and meta.needsValue then
                 local st = UI.Stepper(rowf, 74, meta.min or 1, meta.max or 10,
                     function() return cl.v or meta.def or 1 end,
                     function(v) cl.v = v; editorChanged() end)

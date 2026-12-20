@@ -26,6 +26,7 @@ UI.lua
 Display.lua
 Options.lua
 Debug.lua
+ResourceDebug.lua
 CondTest.lua
 Setup.lua
 Binds.lua
