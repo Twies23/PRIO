@@ -196,6 +196,7 @@ load("Spec_Assassination.lua")
 load("Spec_Subtlety.lua")
 load("Spec_Blood.lua")
 load("Spec_Shadow.lua")
+load("Spec_Arcane.lua")
 
 PRIO.Engine:OnSpecChanged()
 H.spec = PRIO.specs[269]
@@ -209,7 +210,6 @@ H.retSpec = PRIO.specs[70]
 H.assaSpec = PRIO.specs[259]
 H.subSpec = PRIO.specs[261]
 H.bloodSpec = PRIO.specs[250]
-H.shadowSpec = PRIO.specs[258]
 H.Engine = PRIO.Engine
 H.Cond = PRIO.Cond
 H.API = API

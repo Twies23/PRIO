@@ -438,10 +438,11 @@ local function FillIcon(f, data, isPrimary)
         f.desat:Hide()
     end
 
-    -- Cooldown swipe: the primary shows the global cooldown (so it sweeps each
-    -- cast); queue icons show any real cooldown they carry.
+    -- Cooldown swipe: the primary shows the global cooldown / cast swipe when ready,
+    -- or the spell's real cooldown swipe when coming up (notReady); queue icons show
+    -- any real cooldown they carry.
     if PRIO.db.showCooldown then
-        if isPrimary then
+        if isPrimary and not data.notReady then
             -- Match the real cast time while casting; otherwise the GCD sweep.
             -- Clippable filler channels (e.g. Mind Flay) drop the channel swipe when a
             -- higher-priority spell takes slot 1 so the player sees to cancel immediately.

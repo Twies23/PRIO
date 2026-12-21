@@ -11,6 +11,12 @@ PRIO.Changelog = Changelog
 
 -- Newest first. { version, { line, line, ... } }
 local ENTRIES = {
+    { "1.6.0", {
+        "New spec: Arcane Mage (Sunfury) with complex ST and AoE (3+ targets) lists, Arcane Intellect pre-combat check, and Sunfury openers. Arcane Charges (0-4) read cleanly in combat.",
+        "Arcane Sunfury tracking: Arcane Salvo stacks (25-stack cap & 12+ Clearcasting Barrage), Arcane Soul Barrage spam, pre-Touch of the Magi Barrage, Overpowered Missiles, Glorious Incandescence, Intuition, and Prismatic Bolt (81+ Arcane Blast override).",
+        "Shadow Priest: added Voidweaver hero tree (auto-detected via Void Torrent) with Entropic Rift, Void Blast override display, Thought Harvester 1/2-charge Mind Blast detection, Misery look-ahead, and Mind Flay advancing slot 1 while channeling.",
+        "Strip & Opener fixes: queue icons and coming-up primaries now show live cooldown swipes in combat, and opener steps advance as soon as you start casting (reverting if you cancel the cast).",
+    } },
     { "1.5.0", {
         "New spec: Shadow Priest (Archon) with single-target and AoE (2+ targets) lists, opener, and Shadowform / Fortitude pre-combat checks. AoE banks a Tentacle Slam charge for the next pack.",
         "Shadow Priest reads: Shadow Word: Madness uses the game's clean 'can you afford it' check (no Insanity estimate needed), Voidform follows into Void Volley, Mind Flay follows into Mind Flay: Insanity, and Shadow Word: Death fires on its <20% execute glow.",

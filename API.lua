@@ -453,15 +453,51 @@ end
 
 function API.ApplyCooldownSwipe(cd, spellID)
     if not cd then return end
-    local ok = pcall(function()
-        local info = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(spellID)
-        if type(info) == "table" and info.isActive == true and info.isOnGCD ~= true then
-            cd:SetCooldown(info.startTime, info.duration, info.modRate or 1)
-        else
-            cd:Clear()
+    pcall(cd.SetReverse, cd, false)
+    -- Clean ready check (ignores GCD): if the spell is castable now, show no CD swipe.
+    if API.IsReady(spellID) == true then cd:Clear(); return end
+    local ok, set = pcall(function()
+        -- 12.1 secret-safe path: pass the Blizzard DurationObject directly to the
+        -- Cooldown widget so it renders the exact live swipe in combat without Lua
+        -- ever comparing secret startTime / duration numbers.
+        if cd.SetCooldownFromDurationObject and C_Spell then
+            local durObj
+            if C_Spell.GetSpellChargeDuration and API.ChargeFull(spellID) then
+                local cok, co = pcall(C_Spell.GetSpellChargeDuration, spellID)
+                if cok and co then durObj = co end
+            end
+            if not durObj and C_Spell.GetSpellCooldownDuration then
+                local cok, co = pcall(C_Spell.GetSpellCooldownDuration, spellID)
+                if cok and co then durObj = co end
+            end
+            if durObj then
+                cd:SetCooldownFromDurationObject(durObj)
+                return true
+            end
         end
+        -- Fallback (OOC / clients without SetCooldownFromDurationObject): read numeric
+        -- start/duration safely via SafeNum.
+        local info = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(spellID)
+        if type(info) == "table" then
+            local s, d = SafeNum(info.startTime), SafeNum(info.duration)
+            if s and d and d > 0 then
+                cd:SetCooldown(s, d, SafeNum(info.modRate) or 1)
+                return true
+            end
+        end
+        -- Last-resort fallback in combat: drive the swipe from Engine's tracked remaining.
+        local E = PRIO.Engine
+        if E then
+            local rem = (E.ChargeTimeRemaining and E:ChargeTimeRemaining(spellID))
+                     or (E.CooldownRemaining and E:CooldownRemaining(spellID))
+            if rem and rem > 0 then
+                cd:SetCooldown(GetTime(), rem)
+                return true
+            end
+        end
+        return false
     end)
-    if not ok then cd:Clear() end
+    if not (ok and set) then cd:Clear() end
 end
 
 --------------------------------------------------------------------------------

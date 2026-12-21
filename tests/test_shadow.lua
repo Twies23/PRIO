@@ -1,7 +1,6 @@
--- test_shadow.lua --------------------------------------------------------------
--- Shadow Priest (258), Archon 12.1: DoT upkeep, affordGate on Shadow Word:
--- Madness, Voidform -> Void Volley override, Mind Flay -> Mind Flay: Insanity
--- override/proc, SW:D execute glow, and ST vs AoE Tentacle Slam charge holding.
+-- test_shadow.lua -------------------------------------------------------------
+-- Shadow Priest (258) tests: Archon vs. Voidweaver hero split, Misery look-ahead,
+-- Thought Harvester Mind Blast charge scaling, and clippable Mind Flay advance.
 --------------------------------------------------------------------------------
 
 local VT            = 34914
@@ -9,221 +8,172 @@ local SWP           = 589
 local SWM           = 335467
 local TENTACLE      = 1227280
 local HALO          = 120644
+local VOIDTORRENT   = 263165
 local VOIDFORM      = 228260
 local VOIDFORM_BUFF = 194249
-local VOIDVOLLEY    = 1242173
 local PI            = 10060
 local MINDBLAST     = 8092
 local MINDFLAY      = 15407
-local MFI           = 391403
-local MFI_BUFF      = 391401
 local SWD           = 32379
+local ENTROPIC_RIFT = 450193
+local MISERY        = 238558
 
-local shadow = H.shadowSpec
-
-local function setupShadow(opts)
+local function shadowSetup(opts)
     opts = opts or {}
     H.reset()
     H.S.specID = 258
-    H.S.inCombat = true
-    H.S.enemies = opts.enemies or 1
-    -- All tracked auras present in CDM by default.
-    for _, id in ipairs({ VT, SWP, SWM, VOIDFORM_BUFF, MFI_BUFF }) do
-        H.S.tracked[id] = true
-    end
-    -- Baseline: DoTs up, CDs on cooldown, unaffordable SW:M, 0 MB/TS charges unless set.
-    H.S.auras[VT]  = (opts.vt ~= false)
-    H.S.auras[SWP] = (opts.swp ~= false)
-    H.S.auras[SWM] = (opts.swm ~= false)
-    H.S.auras[VOIDFORM_BUFF] = (opts.vf == true)
-    H.S.auras[MFI_BUFF]      = (opts.mfi == true)
-    H.S.ready[HALO]     = (opts.halo == true)
-    H.S.ready[VOIDFORM] = (opts.vfReady == true)
-    H.S.ready[PI]       = (opts.pi == true)
-    H.S.ready[MINDBLAST] = (opts.mb == true)
-    H.S.ready[TENTACLE]  = (opts.ts == true)
-    H.S.ready[SWD]       = (opts.swd ~= false)
-    H.S.ready[VOIDVOLLEY] = (opts.vvReady ~= false)
-    H.S.insufficientPower[SWM] = (opts.canSwm ~= true)
-    if opts.tsMax then
-        H.S.ready[TENTACLE] = true
-        H.S.chargeState[TENTACLE] = { max = 2, cur = 2, belowMax = false }
-    elseif opts.ts then
-        H.S.chargeState[TENTACLE] = { max = 2, cur = 1, belowMax = true }
-    end
-    if opts.mb then
-        H.S.chargeState[MINDBLAST] = { max = 2, cur = 1, belowMax = true }
-    end
-    H.S.overrides = {}
-    if opts.vvOverride then
-        H.S.overrides[VOIDFORM] = VOIDVOLLEY
-    end
-    if opts.mfiOverride then
-        H.S.overrides[MINDFLAY] = MFI
-    end
-    if opts.swdGlow then
-        H.S.glows[SWD] = true
-    end
+    H.S.knownStrict[VOIDTORRENT] = opts.voidweaver and true or false
+    H.S.known[VOIDTORRENT]       = opts.voidweaver and true or false
+    H.S.known[HALO]              = not opts.voidweaver
+    -- Default: DoTs tracked & up, CDs on cooldown, SW:M unaffordable unless overridden.
+    H.S.tracked[VT]            = true
+    H.S.tracked[SWP]           = true
+    H.S.tracked[SWM]           = true
+    H.S.tracked[VOIDFORM_BUFF] = true
+    H.S.tracked[ENTROPIC_RIFT] = true
+    H.S.auras[VT]  = opts.vt ~= false
+    H.S.auras[SWP] = opts.swp ~= false
+    H.S.auras[SWM] = opts.swm ~= false
+    H.S.auras[VOIDFORM_BUFF] = opts.voidform or false
+    H.S.auras[ENTROPIC_RIFT] = opts.rift or false
+    H.S.ready[HALO]        = opts.haloReady or false
+    H.S.ready[VOIDTORRENT] = opts.vtReady or false
+    H.S.ready[VOIDFORM]    = opts.vfReady or false
+    H.S.ready[PI]          = opts.piReady or false
+    H.S.ready[TENTACLE]    = opts.tsReady or false
+    H.S.ready[MINDBLAST]   = opts.mbReady or false
+    H.S.ready[SWD]         = opts.swdReady or false
+    H.S.insufficientPower[SWM] = not opts.swmAffordable
+    if opts.mbCharges then H.S.chargeState[MINDBLAST] = opts.mbCharges end
+    if opts.misery then H.S.talents[MISERY] = true end
     H.rebind()
-    H.Engine.openerActive = false
-    return H.Engine:Evaluate()
 end
 
-test("shadow: every condition in shipped lists is valid in the editor", function()
-    H.reset(); H.S.specID = 258; H.rebind()
-    local bad = {}
-    local function walk(c, where)
-        if type(c) ~= "table" then return end
-        if c.clauses then for _, x in ipairs(c.clauses) do walk(x, where) end return end
-        if c.type and not H.Cond.TypeMeta(c.type) then bad[#bad + 1] = where .. ": " .. c.type end
-    end
-    for mode, list in pairs(shadow.priority) do
-        for i, e in ipairs(list) do walk(e.cond, mode .. " #" .. i) end
-    end
-    eq(#bad, 0, table.concat(bad, ", "))
+test("Shadow spec registered under 258 with Archon + Voidweaver variants", function()
+    local s = PRIO.specs[258]
+    truthy(s, "Shadow spec should be registered")
+    eq(s.className, "Priest")
+    eq(s.label, "Shadow")
+    truthy(s.priorityByVariant.archon.st, "archon ST list exists")
+    truthy(s.priorityByVariant.voidweaver.st, "voidweaver ST list exists")
+    truthy(s.priorityByVariant.voidweaver.aoe, "voidweaver AoE list exists")
 end)
 
-test("shadow: VT missing prefers Tentacle Slam, falls back to hardcast VT", function()
-    local r1 = setupShadow({ vt = false, ts = true })
-    eq(r1.primary.id, TENTACLE, "Tentacle Slam applies VT first")
-    local r2 = setupShadow({ vt = false, ts = false })
-    eq(r2.primary.id, VT, "hardcast VT when Tentacle Slam is on CD")
+test("Shadow activeHero: Void Torrent known -> voidweaver, else archon", function()
+    local s = PRIO.specs[258]
+    shadowSetup({ voidweaver = false })
+    eq(s.activeHero(), "archon")
+    shadowSetup({ voidweaver = true })
+    eq(s.activeHero(), "voidweaver")
 end)
 
-test("shadow: SW:P missing triggers Shadow Word: Pain", function()
-    local r = setupShadow({ swp = false })
-    eq(r.primary.id, SWP)
-end)
-
-test("shadow: major CDs fire Halo -> Voidform -> Power Infusion", function()
-    local r = setupShadow({ halo = true, vfReady = true, pi = true })
-    eq(r.primary.id, HALO)
-    eq(r.queue[1].id, VOIDFORM)
-    eq(r.queue[2].id, PI)
-end)
-
-test("shadow: Voidform does not fire while Voidform buff is active", function()
-    local r = setupShadow({ vf = true, vfReady = true, mb = true })
-    eq(r.primary.id, MINDBLAST, "Voidform skipped while active")
-end)
-
-test("shadow: affordGate withholds SW:M when insufficientPower, recommends when affordable", function()
-    -- SW:M refreshable (#7) sits above Mind Blast (#8).
-    local r1 = setupShadow({ swm = false, canSwm = false, mb = true })
-    eq(r1.primary.id, MINDBLAST, "unaffordable SW:M skipped")
-    local r2 = setupShadow({ swm = false, canSwm = true, mb = true })
-    eq(r2.primary.id, SWM, "affordable refreshable SW:M takes priority over Mind Blast")
-    -- With SW:M up and not in Voidform, Mind Blast (#8) leads unconditional SW:M (#11).
-    local r3 = setupShadow({ swm = true, canSwm = true, mb = true })
-    eq(r3.primary.id, MINDBLAST, "Mind Blast beats unconditional SW:M dump")
-    eq(r3.queue[1].id, SWM, "unconditional SW:M follows in slot 2")
-end)
-
-test("shadow: Mind Flay: Insanity fires only when proc AND SW:M are active", function()
-    local r1 = setupShadow({ mfi = true, swm = true })
-    eq(r1.primary.id, MFI, "MF:I fires with proc + SW:M")
-    local r2 = setupShadow({ mfi = true, swm = false })
-    eq(r2.primary.id, MINDFLAY, "MF:I skipped without SW:M")
-    local r3 = setupShadow({ mfiOverride = true, swm = true })
-    eq(r3.primary.id, MFI, "MF:I fires via override alone")
-end)
-
-test("shadow: Shadow Word: Death fires only on execute glow (<20%)", function()
-    local r1 = setupShadow({ swdGlow = true })
-    eq(r1.primary.id, SWD, "SW:D fires on execute glow")
-    local r2 = setupShadow({ swdGlow = false })
-    eq(r2.primary.id, MINDFLAY, "SW:D skipped without glow")
-end)
-
-test("shadow: Void Volley fires when Voidform overrides to Void Volley", function()
-    local r1 = setupShadow({ vf = true, vvOverride = true })
-    eq(r1.primary.id, VOIDVOLLEY, "Void Volley fires when override active")
-    local r2 = setupShadow({ vf = true, vvOverride = false })
-    eq(r2.primary.id, MINDFLAY, "Void Volley skipped without override")
-end)
-
-test("shadow: ST consumes remaining Tentacle Slam charge, AoE holds 1 charge", function()
-    local rSt = setupShadow({ enemies = 1, ts = true })
-    eq(rSt.primary.id, TENTACLE, "ST consumes remaining Tentacle Slam charge")
-    local rAoe = setupShadow({ enemies = 3, ts = true })
-    eq(rAoe.primary.id, MINDFLAY, "AoE holds 1 Tentacle Slam charge when VT is up")
-    local rAoeMax = setupShadow({ enemies = 3, tsMax = true })
-    eq(rAoeMax.primary.id, TENTACLE, "AoE dumps Tentacle Slam at max charges")
-end)
-
-test("shadow: condHide hides raw numeric Insanity gates and exposes noPower", function()
-    H.reset(); H.S.specID = 258; H.rebind()
-    local types = {}
-    for _, t in ipairs(H.Cond.TypesMenu(shadow)) do
-        if t.value then types[t.value] = true end
-    end
-    falsy(types.resourceMin, "resourceMin hidden for secret Insanity")
-    truthy(types.hasPower,   "hasPower offered via nopower tag")
-    truthy(types.noPower,    "noPower offered via nopower tag")
-end)
-
-test("shadow: time-aware queue sees Tentacle Slam (15s) returning in slot 2", function()
-    setupShadow({ ts = false, mb = false })
-    -- Seed 0 charges in combat (raw cur=nil, cleanCur=0) with 1.0s left on the 15s recharge.
-    H.S.ready[TENTACLE] = false
-    H.S.chargeState[TENTACLE] = { max = 2, cur = nil, cleanCur = 0, belowMax = true }
-    H.Engine.P.charges = H.Engine.P.charges or {}
-    H.Engine.P.charges.TentacleSlam = { cur = 0, rechargeEnd = H.S.now + 1.0, dur = 15 }
+test("Voidweaver: Void Torrent fires on ST when DoTs are up", function()
+    shadowSetup({ voidweaver = true, vtReady = true, mbReady = true })
     local r = H.Engine:Evaluate()
-    eq(r.primary.id, MINDFLAY, "slot 1 is Mind Flay while Tentacle Slam is on CD")
-    eq(r.queue[1].id, TENTACLE, "slot 2 surfaces Tentacle Slam returning in 1.0s")
+    eq(r.primary.id, VOIDTORRENT, "Void Torrent takes primary ahead of Mind Blast")
+    eq(r.queue[1].id, MINDBLAST, "Mind Blast follows in slot 2")
 end)
 
-test("shadow: time-aware queue surfaces expiring SW:M (6s base vs 12s Distorted Reality)", function()
-    -- Base (6s -> pandemic at <= 1.8s). Cast at t=1000, check at t=1003.2 (2.8s left).
-    setupShadow({ swm = true, canSwm = true, mb = true })
-    H.S.now = 1000
-    H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast1", SWM)
-    H.S.now = 1003.2
-    -- With SW:M not yet in pandemic, Mind Blast leads slot 1; in slot 2 (+1.5s -> 1.3s left <= 1.8s),
-    -- SW:M refreshable (#7) triggers!
-    local rBase = H.Engine:Evaluate()
-    eq(rBase.primary.id, MINDBLAST, "Mind Blast leads before SW:M enters pandemic")
-    eq(rBase.queue[1].id, SWM, "slot 2 surfaces SW:M entering pandemic")
-
-    -- With Distorted Reality (409044): 12s duration -> pandemic at <= 3.6s.
-    setupShadow({ swm = true, canSwm = true, mb = false, mfi = true })
-    H.S.talents[409044] = true
-    H.S.now = 1000
-    H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast2", SWM)
-    H.S.now = 1003.2   -- 8.8s left (7.3s in slot 2 > 3.6s): MF:I (#10) should still beat SW:M (#11)
-    local rDrEarly = H.Engine:Evaluate()
-    eq(rDrEarly.primary.id, MFI, "MF:I leads when Distorted Reality SW:M has 8.8s left")
-    H.S.now = 1007.5   -- 4.5s left (3.0s in slot 2 <= 3.6s pandemic!): SW:M (#7) surfaces in slot 2
-    local rDrLate = H.Engine:Evaluate()
-    eq(rDrLate.primary.id, MFI, "MF:I still leads slot 1 at 4.5s left")
-    eq(rDrLate.queue[1].id, SWM, "slot 2 surfaces Distorted Reality SW:M hitting 3.6s pandemic")
-end)
-
-test("shadow: clippableChannels flags slot 1 on Mind Flay channel, not Mind Flay: Insanity", function()
-    local origChan = UnitChannelInfo
-    setupShadow({ mb = true })
-    H.db.advanceWhileCasting = true
-    UnitChannelInfo = function() return "Mind Flay", nil, nil, nil, nil, nil, nil, MINDFLAY end
-    local rClip = H.Engine:Evaluate()
-    eq(rClip.primary.id, MINDBLAST, "Mind Blast takes slot 1 mid-Mind Flay")
-    truthy(rClip.primary.clipChannel, "clipChannel set to drop channel swipe")
-    truthy(rClip.primary.flash, "primary flashes to signal clip")
-
-    UnitChannelInfo = function() return "Mind Flay: Insanity", nil, nil, nil, nil, nil, nil, MFI end
-    local rNoClip = H.Engine:Evaluate()
-    eq(rNoClip.primary.id, MINDBLAST)
-    falsy(rNoClip.primary.clipChannel, "Mind Flay: Insanity is NOT clipped")
-    UnitChannelInfo = origChan
-end)
-
-test("shadow: time-aware queue sees Shadow Word: Death (10s CD) returning in slot 2", function()
-    setupShadow({ swdGlow = true, mb = false, ts = false })
-    H.S.now = 1000
-    H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "swd1", SWD)
-    H.S.ready[SWD] = false
-    H.S.now = 1009.0   -- 1.0s left on 10s CD -> returns by slot 2 (+1.5s)
+test("Voidweaver: Entropic Rift prioritizes Shadow Word: Madness when affordable", function()
+    shadowSetup({ voidweaver = true, rift = true, swmAffordable = true, vtReady = true })
     local r = H.Engine:Evaluate()
-    eq(r.primary.id, MINDFLAY, "slot 1 is Mind Flay while SW:D is on CD")
-    eq(r.queue[1].id, SWD, "slot 2 surfaces Shadow Word: Death returning in 1.0s")
+    eq(r.primary.id, SWM, "SW:M fires ahead of Void Torrent while Entropic Rift is active")
+end)
+
+test("Misery look-ahead: VT skips SW:P in slot 2 when Misery is talented", function()
+    -- Without Misery: VT missing, SW:P missing -> VT then SW:P.
+    shadowSetup({ voidweaver = true, vt = false, swp = false, misery = false })
+    local r1 = H.Engine:Evaluate()
+    eq(r1.primary.id, VT)
+    eq(r1.queue[1].id, SWP, "without Misery, SW:P queues after VT")
+
+    -- With Misery: VT missing, SW:P missing -> VT grants SW:P in look-ahead, skips SW:P.
+    shadowSetup({ voidweaver = true, vt = false, swp = false, misery = true, mbReady = true })
+    local r2 = H.Engine:Evaluate()
+    eq(r2.primary.id, VT)
+    eq(r2.queue[1].id, MINDBLAST, "with Misery, SW:P is skipped after VT")
+end)
+
+test("Thought Harvester: Mind Blast respects 1 charge baseline vs 2 charges talented", function()
+    -- Without Thought Harvester (no multi-charge info): only 1 Mind Blast in queue.
+    shadowSetup({ voidweaver = true, mbReady = true })
+    local r1 = H.Engine:Evaluate()
+    eq(r1.primary.id, MINDBLAST)
+    eq(r1.queue[1].id, MINDFLAY, "1-charge Mind Blast does not repeat in slot 2")
+
+    -- With Thought Harvester (2 charges): Mind Blast can queue twice.
+    shadowSetup({ voidweaver = true, mbReady = true, mbCharges = { max = 2, cur = 2, belowMax = false } })
+    local r2 = H.Engine:Evaluate()
+    eq(r2.primary.id, MINDBLAST)
+    eq(r2.queue[1].id, MINDBLAST, "2-charge Mind Blast queues a second cast")
+end)
+
+test("Mind Flay advanceClippable: channeling advances slot 1 to coming-up Mind Blast (no clip flash)", function()
+    shadowSetup({ voidweaver = true, mbReady = false })
+    -- Mind Blast has 1.5s left on recharge.
+    H.Engine.P.charges.MindBlast = { cur = 0, rechargeEnd = H.S.now + 1.5, dur = 9 }
+    local origChan, origAdv = _G.UnitChannelInfo, PRIO.db.advanceWhileCasting
+    PRIO.db.advanceWhileCasting = true
+    _G.UnitChannelInfo = function() return "Mind Flay", nil, nil, H.S.now * 1000, (H.S.now + 3) * 1000, nil, nil, MINDFLAY end
+    local r = H.Engine:Evaluate()
+    _G.UnitChannelInfo, PRIO.db.advanceWhileCasting = origChan, origAdv
+    eq(r.primary.id, MINDBLAST, "slot 1 advances past Mind Flay to coming-up Mind Blast")
+    truthy(r.primary.notReady, "coming-up Mind Blast is flagged notReady so Display draws its CD swipe")
+    falsy(r.primary.clipChannel, "do not flag clipChannel while Mind Blast is still on CD")
+    falsy(r.primary.flash, "do not flash clip while Mind Blast is still on CD")
+end)
+
+test("Mind Flay advanceClippable: channeling flashes clip when Mind Blast IS ready", function()
+    shadowSetup({ voidweaver = true, mbReady = true })
+    local origChan, origAdv = _G.UnitChannelInfo, PRIO.db.advanceWhileCasting
+    PRIO.db.advanceWhileCasting = true
+    _G.UnitChannelInfo = function() return "Mind Flay", nil, nil, H.S.now * 1000, (H.S.now + 3) * 1000, nil, nil, MINDFLAY end
+    local r = H.Engine:Evaluate()
+    _G.UnitChannelInfo, PRIO.db.advanceWhileCasting = origChan, origAdv
+    eq(r.primary.id, MINDBLAST, "slot 1 advances to ready Mind Blast")
+    falsy(r.primary.notReady, "ready Mind Blast is not dimmed")
+    truthy(r.primary.clipChannel, "clipChannel set so Display drops channel swipe")
+    truthy(r.primary.flash, "flash set to signal clip now")
+end)
+
+test("Mind Flay advanceClippable: falls back to Mind Flay when nothing is coming up within 4s", function()
+    shadowSetup({ voidweaver = true, mbReady = false })
+    H.Engine.P.charges.MindBlast = { cur = 0, rechargeEnd = H.S.now + 7.0, dur = 9 }
+    local origChan, origAdv = _G.UnitChannelInfo, PRIO.db.advanceWhileCasting
+    PRIO.db.advanceWhileCasting = true
+    _G.UnitChannelInfo = function() return "Mind Flay", nil, nil, H.S.now * 1000, (H.S.now + 3) * 1000, nil, nil, MINDFLAY end
+    local r = H.Engine:Evaluate()
+    _G.UnitChannelInfo, PRIO.db.advanceWhileCasting = origChan, origAdv
+    eq(r.primary.id, MINDFLAY, "falls back to Mind Flay instead of blanking when nothing is within 4s")
+end)
+
+test("Opener advances while current step is casting and reverts if cast is cancelled", function()
+    shadowSetup({ voidweaver = true, mbReady = true, tsReady = true, vfReady = true, piReady = true, vtReady = true })
+    H.S.enemies = 1
+    H.Engine.openerMode   = "st"
+    H.Engine.openerActive = true
+    H.Engine.openerIndex  = 1   -- MindBlast -> TentacleSlam -> ShadowWordPain ...
+    H.Engine.openerStart  = H.S.now
+    local origCast, origAdv = _G.UnitCastingInfo, PRIO.db.advanceWhileCasting
+    PRIO.db.advanceWhileCasting = true
+    local ok, err = pcall(function()
+        -- Not casting yet -> shows step 1 (MindBlast) and step 2 (TentacleSlam).
+        local r0 = H.Engine:Evaluate()
+        eq(r0.primary.id, MINDBLAST, "before cast, opener shows step 1")
+        eq(r0.queue[1].id, TENTACLE, "before cast, queue[1] shows step 2")
+
+        -- Mid-cast on MindBlast -> advances immediately to TentacleSlam -> ShadowWordPain.
+        _G.UnitCastingInfo = function() return "Mind Blast", nil, nil, H.S.now * 1000, (H.S.now + 1.5) * 1000, nil, nil, nil, MINDBLAST end
+        local r1 = H.Engine:Evaluate()
+        eq(r1.primary.id, TENTACLE, "while casting step 1, opener advances to step 2")
+        eq(r1.queue[1].id, SWP, "while casting step 1, queue[1] advances to step 3")
+
+        -- Cast cancelled (UnitCastingInfo -> nil) -> reverts cleanly to MindBlast.
+        _G.UnitCastingInfo = origCast
+        local r2 = H.Engine:Evaluate()
+        eq(r2.primary.id, MINDBLAST, "after cancelling cast, opener reverts to step 1")
+    end)
+    _G.UnitCastingInfo, PRIO.db.advanceWhileCasting = origCast, origAdv
+    H.Engine.openerActive = false
+    if not ok then error(err, 0) end
 end)

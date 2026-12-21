@@ -48,6 +48,7 @@ dofile(TESTS_DIR .. "\\test_subtlety.lua")
 dofile(TESTS_DIR .. "\\test_condtest.lua")
 dofile(TESTS_DIR .. "\\test_elemental.lua")
 dofile(TESTS_DIR .. "\\test_shadow.lua")
+dofile(TESTS_DIR .. "\\test_arcane.lua")
 dofile(TESTS_DIR .. "\\test_spec_contract.lua")
 dofile(TESTS_DIR .. "\\test_encounter.lua")
 

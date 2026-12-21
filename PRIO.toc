@@ -2,7 +2,7 @@
 ## Title: |cff0cd29fPRIO|r
 ## Notes: Configurable priority & queue helper. Shows what to press now and what's next.
 ## Author: You
-## Version: 1.5.0
+## Version: 1.6.0
 ## SavedVariables: PRIODB
 ## IconTexture: Interface\Icons\spell_shaman_stormkeeper
 
@@ -22,6 +22,7 @@ Spec_Devourer.lua
 Spec_Retribution.lua
 Spec_Blood.lua
 Spec_Shadow.lua
+Spec_Arcane.lua
 Encounter.lua
 UI.lua
 Display.lua

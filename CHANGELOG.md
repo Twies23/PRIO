@@ -1,5 +1,20 @@
 # PRIO Changelog
 
+## 1.6.0
+**New spec: Arcane Mage (Sunfury).** Includes complex single-target and AoE (3+ targets) default lists, pre-combat Arcane Intellect reminder, and Sunfury openers.
+- **Clean Arcane Charges:** Arcane Charges (0–4) read cleanly in combat, so charge conditions and look-ahead simulations stay exact with no drift.
+- **Sunfury procs & Barrage timing:** Tracks Arcane Salvo stacks (preventing overcap at 25 and dumping at 4 Charges + Clearcasting + 12+ Salvo), Arcane Soul Barrage spam, Overpowered Missiles, Glorious Incandescence, Intuition, and pre-Touch of the Magi Barrage alignment. Pre-wired for Prismatic Bolt (level 81+ Apex override on Arcane Blast).
+- **Track in your Cooldown Manager:** Arcane Salvo, Clearcasting, and Arcane Soul (plus Overpowered Missiles, Glorious Incandescence, Intuition, Prismatic Bolt, and Touch of the Magi optionally). The setup checklist lists them.
+
+**Shadow Priest: Voidweaver hero tree & look-ahead upgrades**
+- **Voidweaver support:** Automatically switches between Archon and Voidweaver based on your talents, with dedicated Voidweaver ST/AoE lists and openers around Void Torrent, Entropic Rift, and Void Blast (automatically shown on the Mind Blast slot while Rift is active).
+- **Smarter talent awareness:** Mind Blast now respects 1 charge baseline vs. 2 charges with Thought Harvester, and Vampiric Touch / Tentacle Slam skip suggesting Shadow Word: Pain in look-ahead when Misery is talented.
+- **Mind Flay progression:** Channeling plain Mind Flay immediately advances slot 1 to the next ready ability (flashing to clip) or the next coming-up cooldown (dimmed with its cooldown swipe).
+
+**Strip & Opener polish (all specs)**
+- **Combat cooldown swipes:** Queue icons (and coming-up primary icons) now show live cooldown swipes reliably in combat using Blizzard's secret-safe cooldown duration API.
+- **Opener cast-advance:** Opener icons and queue now advance as soon as you start casting the current step, and automatically revert if you cancel the cast.
+
 ## 1.5.0
 **New spec: Shadow Priest (Archon).** Includes single-target and AoE (2+ targets) default lists, pre-combat reminders (Shadowform and Power Word: Fortitude), and the Archon opener.
 - **Insanity stays clean:** Insanity can't be read in combat, so Shadow Word: Madness uses the game's own "can you afford it" check. No drifting estimates needed.

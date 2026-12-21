@@ -1058,7 +1058,9 @@ function Engine:OnSpecChanged()
     if not spec then return end
     if spec.chargeTrack then
         for key, cfg in pairs(spec.chargeTrack) do
-            self.P.charges[key] = { cur = cfg.max, rechargeEnd = 0, dur = cfg.recharge }
+            local sid = spec.spells[key]
+            local maxC = sid and API.ChargeFull and API.ChargeFull(sid) or nil
+            self.P.charges[key] = { cur = maxC or cfg.max, rechargeEnd = 0, dur = cfg.recharge }
         end
     end
     API.RefreshTracked()
@@ -1460,7 +1462,15 @@ PRIO:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
     local ao = spec.assumeOnCast and spec.assumeOnCast[key]
     if ao then
         Engine.P.assumeActive = Engine.P.assumeActive or {}
-        Engine.P.assumeActive[ao.aura] = GetTime() + (ao.dur or 4)
+        local now = GetTime()
+        Engine.P.assumeActive[ao.aura] = now + (ao.dur or 4)
+        if ao.extra then
+            for _, ex in ipairs(ao.extra) do
+                if not ex.requires or API.IsTalentSelected(ex.requires) then
+                    Engine.P.assumeActive[ex.aura] = now + (ex.dur or ao.dur or 4)
+                end
+            end
+        end
     end
     Engine:NoteResourceCast(key, spellID)          -- energize-tick / audio-line bookkeeping
     Engine:ApplyMaelstrom(Engine.P, spellID, key)   -- advance predicted Maelstrom
@@ -1606,7 +1616,8 @@ function Engine:ChargeTimeRemaining(sid)
     -- At max -> no pending recharge. Prefer the clean below-max fact; fall back to the
     -- predicted count when that's unreadable.
     local _, _, belowMax = API.ChargeState and API.ChargeState(sid)
-    local predFull = c and (c.cur or 0) >= (cfg.max or 1)
+    local maxC = API.ChargeFull and API.ChargeFull(sid) or nil
+    local predFull = c and (c.cur or 0) >= (maxC or cfg.max or 1)
     if belowMax == false or (belowMax == nil and predFull) then return nil end
     -- ANCHOR: the charge duration object answers a readable remaining even in combat
     -- (EllesmereUI's recharge-bar handle), so this has NO drift when available. This is
@@ -2923,6 +2934,13 @@ local function ApplyEffects(sim, key)
     if not fx then return end
     if fx.consume then for _, a in ipairs(fx.consume) do sim.aura[a] = false end end
     if fx.grant   then for _, a in ipairs(fx.grant)   do sim.aura[a] = true  end end
+    if fx.grantIf then
+        for _, g in ipairs(fx.grantIf) do
+            if not g.requires or API.IsTalentSelected(g.requires) then
+                sim.aura[g.aura] = true
+            end
+        end
+    end
     if fx.mote ~= nil then sim.mote = fx.mote end
     if fx.skSet ~= nil then sim.sk = fx.skSet end
     if fx.skDelta then sim.sk = math.max(0, (sim.sk or 0) + fx.skDelta) end
@@ -3153,8 +3171,17 @@ function Engine:Evaluate()
     local openerSeq = self:ActiveOpener()
     if self.openerActive and openerSeq then
         local want2 = 1 + (PRIO.db.numQueue or 3)
+        local startIdx = self.openerIndex
+        -- Advance the displayed opener step while the current step is in flight;
+        -- if the player cancels the cast, InFlightCast() clears and it reverts cleanly.
+        if PRIO.db.advanceWhileCasting ~= false then
+            local castKey = self:InFlightCast()
+            if castKey and castKey == openerSeq[startIdx] then
+                startIdx = startIdx + 1
+            end
+        end
         local picks, n = {}, 0
-        for i = self.openerIndex, #openerSeq do
+        for i = startIdx, #openerSeq do
             if n >= want2 then break end
             local sid = spec.spells[openerSeq[i]]
             -- Only show steps that are known AND currently castable.
@@ -3315,6 +3342,7 @@ function Engine:Evaluate()
     -- at the time the first thing frees up (a rune / charge / cooldown returning) -- like a
     -- queued slot -- and shown dimmed, instead of an empty strip or an unrelated fallback.
     local comingUp = false
+    local skipClipOnSlot1 = false
     local function QueuedLike() return curSlot > 1 or comingUp end
     local runesNow = sim.runes   -- live rune count (sim.runes is mutated per slot)
     sim.t = sim.t or 0
@@ -3328,6 +3356,10 @@ function Engine:Evaluate()
             return { action = e.action, i = i }
         end
         local sid = self:EntrySpellID(e)
+        -- Advance past a clippable filler channel (e.g. Mind Flay) on slot 1 when opted in,
+        -- so the primary progresses to the next ready or coming-up ability instead of
+        -- repeating the filler you are already channeling.
+        if skipClipOnSlot1 and curSlot == 1 and sid == clipChannelSid then return nil end
         -- Known-check may follow a spec alias: an override spell (Ret's Hammer of Wrath 24275)
         -- can read not-known outside its window, so check the aliased base (Judgment) instead.
         local knownSid = (spec and spec.knownAlias and spec.knownAlias[sid]) or sid
@@ -3524,6 +3556,7 @@ function Engine:Evaluate()
         S.runes       = sim.runes
         S.lastCastKey = sim.lastCastKey
         S.lastCastID  = sim.lastCastID
+        skipClipOnSlot1 = (slot == 1 and clipChannelSid ~= nil and spec.advanceClippable == true)
         local pick
         -- Strict pass first; if nothing qualifies, a fallback pass relaxes only the soft
         -- gates (Combo Strikes, Energy prediction) so the queue still fills a castable
@@ -3594,6 +3627,21 @@ function Engine:Evaluate()
                 S.runes = sim.runes
             end
         end
+        -- Safety fallback: if skipping the active clippable channel left slot 1 empty
+        -- (nothing else ready or coming up within 4s), fall back to the filler itself.
+        if not pick and skipClipOnSlot1 then
+            skipClipOnSlot1 = false
+            for _, relaxSoft in ipairs({ false, true }) do
+                for i = 1, #list do
+                    if not usedRow[i] then
+                        pick = tryCandidate(i, relaxSoft)
+                        if pick then break end
+                    end
+                end
+                if pick then break end
+            end
+        end
+        skipClipOnSlot1 = false
         if not pick then break end
         if pick.action then
             -- Action node (Switch Targets): render its icon/label, mark it shown once; it
@@ -3607,8 +3655,10 @@ function Engine:Evaluate()
         local fcond = spec.flash and fkey and spec.flash[fkey]
         picks[slot].flash = fcond and PRIO.Cond.Eval(fcond, S, pick.sid) or false
         -- Clippable filler channel (e.g. plain Mind Flay): when something higher-priority
-        -- claims slot 1 mid-channel, flag it so Display drops the channel swipe and flashes.
-        if slot == 1 and clipChannelSid and pick.sid ~= clipChannelSid then
+        -- is READY now and claims slot 1 mid-channel, drop the channel swipe and flash.
+        -- (If it's only coming up on cooldown, leave flash off so Display shows its CD swipe.)
+        if slot == 1 and clipChannelSid and pick.sid ~= clipChannelSid
+            and not cameUp and API.IsReady(ReadSid(pick.sid)) ~= false then
             picks[slot].clipChannel = true
             picks[slot].flash = true
         end
