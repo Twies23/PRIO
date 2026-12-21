@@ -1,5 +1,18 @@
 # PRIO Changelog
 
+## 1.6.1
+**Arcane Mage (Sunfury) accuracy & rotation upgrades**
+- **Anchored Arcane Salvo tracking:** Tracks your Arcane Salvo stacks across casts (Expanded Mind, Focusing Crystal, Overpowered Missiles, Polished Focus, Spellfire Salvo 20/25 cap, and Memory of Al'ar +5 during Arcane Soul), snapping to max when Arcane Barrage glows or Intuition procs and to 0 when spent — so the queue lines up Barrage ahead of time.
+- **Arcane Soul prediction:** Predicts the 4-second Arcane Soul window starting when Arcane Phoenix expires (15s after Arcane Surge), so slots 2–3 start queueing Arcane Barrage right before Phoenix ends and transition back out cleanly on the last GCD.
+- **Exact Sunfury priority & opener:** Updated ST/AoE defaults to match the 12.1 Sunfury priority (Clearcasting Missiles <12 Salvo, Barrage at ≥12 Salvo with Clearcasting or at max Salvo, Arcane Surge → Missiles → Barrage → Touch of the Magi opener), plus automatic **Touch of the Magi ↔ Arcane Surge sync** (holds TotM if Surge is under 15s away) and an OOM Barrage fallback.
+- **Optional Mana conservation (Audio Assist):** Added `Mana below (audio line)` support (`Every 20%`), a low-Mana Barrage conservation row when Arcane Surge is ≥15s away, and a one-click **Fix** button in `/prio setup` (plus an **Open CDM** shortcut).
+- **Arcane Orb charges:** Now tracked as a 2-charge ability (auto-scaling with talents).
+
+**Queue & Cooldown fixes (all specs)**
+- **Fix for 1-charge spells on cooldown:** Spells that carry a legacy `0/1` charge table (like Touch of the Magi) no longer leak into slot 2 while on a long cooldown.
+- **No duplicate glow echoes in look-ahead:** Once a glowing proc (like max-Salvo Arcane Barrage) is picked in slot 1, slots 2–3 no longer echo the live glow a second time.
+- **Stale cooldown guard:** Cast-seeded cooldown timers that expire slightly early while the spell is still on cooldown no longer promote the spell into slot 2 prematurely.
+
 ## 1.6.0
 **New spec: Arcane Mage (Sunfury).** Includes complex single-target and AoE (3+ targets) default lists, pre-combat Arcane Intellect reminder, and Sunfury openers.
 - **Clean Arcane Charges:** Arcane Charges (0–4) read cleanly in combat, so charge conditions and look-ahead simulations stay exact with no drift.

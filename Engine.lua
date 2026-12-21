@@ -92,6 +92,7 @@ Cond.types = {
     -- slots: the look-ahead estimate (which the lines keep honest). Fails closed when the
     -- alert is off or the band isn't known (reload in combat -> known again out of combat).
     { value = "resourceLineMin", text = "Resource above (audio line)", needsValue = true, min = 0, max = 150, def = 100 },
+    { value = "resourceLineMax", text = "Resource below (audio line)", needsValue = true, min = 0, max = 150, def = 30 },
     { value = "usable",      text = "Usable",       needsSpell = true, target = "ability" },
     -- Blizzard's Assisted Combat (Single-Button Assistant) is suggesting this spell right now.
     -- It is computed from values we can't read (Blood: Death Strike at ~90 Runic Power), so it
@@ -175,11 +176,12 @@ Cond.ResolvePreset = resolvePreset
 -- setting (Every 30% at 125 RP -> 87 / 50 / 12), highest first -- any other number would
 -- never fire. A saved value that isn't a line now is kept and flagged.
 function Cond.ValueOptions(t, specArg, cur)
-    if t ~= "resourceLineMin" or not (specArg and specArg.resourceLines) then return nil end
+    if (t ~= "resourceLineMin" and t ~= "resourceLineMax") or not (specArg and specArg.resourceLines) then return nil end
     local pt = specArg.resourceLines.power
     local T = API.PowerLineThreshold and API.PowerLineThreshold(pt)
     local note = ""
-    if not (T and T > 0) then T = 30; note = " (needs Every 30%)" end
+    local defT = (specArg.resourceLines and specArg.resourceLines.defaultStep) or 30
+    if not (T and T > 0) then T = defT; note = (" (needs Every %d%%)"):format(defT) end
     local M = API.SafeNum(API.PowerMax(pt)) or specArg.maelstromMax or 100
     local L = Engine.ResourceLines and Engine.ResourceLines(T, M) or {}
     local out, seen = {}, {}
@@ -201,11 +203,12 @@ function Cond.TypesForSpec(specArg)
     local out = {}
     for _, m in ipairs(Cond.types) do
         if not m.tag or (tags and tags[m.tag]) then
-            if m.value == "resourceLineMin" and specArg and specArg.resourceLines then
-                -- "RP above" + a dropdown of the real lines (Cond.ValueOptions)
+            if (m.value == "resourceLineMin" or m.value == "resourceLineMax") and specArg and specArg.resourceLines then
+                -- "RP/Mana above/below" + a dropdown of the real lines (Cond.ValueOptions)
                 local c = {}
                 for k, v in pairs(m) do c[k] = v end
-                c.text = (specArg.resourceShort or specArg.resourceLabel or "Resource") .. " above (audio line)"
+                local rname = specArg.resourceLines.label or specArg.resourceShort or specArg.resourceLabel or "Resource"
+                c.text = rname .. (m.value == "resourceLineMin" and " above (audio line)" or " below (audio line)")
                 m = c
             end
             out[#out + 1] = m
@@ -228,7 +231,7 @@ local MENU_GROUPS = {
     { "Cooldowns & charges", { "cdReady", "cdNotReady", "cdRemainMin", "cdRemainMax", "usable", "notUsable",
         "assistSuggests", "chargesMin", "chargesMax", "chargesEq", "chargesFull", "chargesRecharging",
         "chargeTimeMin", "chargeTimeMax", "lastCast", "lastCastNot" } },
-    { "Resources", { "resourceLineMin", "resourceMin", "resourceMax", "resourceEq", "resourceReadMin",
+    { "Resources", { "resourceLineMin", "resourceLineMax", "resourceMin", "resourceMax", "resourceEq", "resourceReadMin",
         "runesMin", "runesMax", "noPower", "hasPower", "energyNearCap", "energyNotNearCap", "energyPctMin",
         "energyPctMax", "oppStacksMin", "oppStacksMax", "oppStacksEq", "superChargeMin", "superChargeMax",
         "superChargeEq", "soulsGroundMin", "soulsGroundMax", "soulsHeldMin", "soulsHeldMax",
@@ -312,6 +315,7 @@ local function TrackedFor(s, kind)
         for aid in pairs(s.auraGainTimers or {}) do add(aid) end
     elseif kind == "stacks" then
         if s.tigereye then add(s.tigereye.spell) end
+        for counterID in pairs(s.stackTrack or {}) do add(counterID) end
     elseif kind == "charges" then
         for key in pairs(s.chargeTrack or {}) do addKey(key) end
     elseif kind == "cooldown" then
@@ -409,7 +413,12 @@ function Cond.ClauseLabel(cl, selfSid)
     elseif t == "resourceMax" then return (spec and spec.resourceLabel or "resource") .. " \226\137\164 " .. (cl.v or 0)
     elseif t == "resourceEq" then return (spec and spec.resourceLabel or "resource") .. " = " .. (cl.v or 0)
     elseif t == "resourceReadMin" then return (spec and spec.resourceLabel or "resource") .. " \226\137\165 " .. (cl.v or 0) .. " (read)"
-    elseif t == "resourceLineMin" then return (spec and spec.resourceLabel or "resource") .. " > " .. (cl.v or 0) .. " (audio line)"
+    elseif t == "resourceLineMin" then
+        local rname = (spec and spec.resourceLines and spec.resourceLines.label) or (spec and spec.resourceLabel) or "resource"
+        return rname .. " > " .. (cl.v or 0) .. " (audio line)"
+    elseif t == "resourceLineMax" then
+        local rname = (spec and spec.resourceLines and spec.resourceLines.label) or (spec and spec.resourceLabel) or "resource"
+        return rname .. " < " .. (cl.v or 0) .. " (audio line)"
     elseif t == "energyNearCap" then return "Energy near cap"
     elseif t == "energyNotNearCap" then return "Energy not near cap"
     elseif t == "energyPctMin" then return "Energy \226\137\165 " .. (cl.v or 0) .. "%"
@@ -562,6 +571,10 @@ local function StackCount(sid, S)
     end
     local p = Engine:PredictedStacks(sid)
     if p ~= nil then return p end
+    if spec and spec.stackTrack and spec.stackTrack[sid] then
+        if S and S._simStacks and S._simStacks[sid] ~= nil then return S._simStacks[sid] end
+        return (Engine.P and Engine.P.stacks and Engine.P.stacks[sid]) or 0
+    end
     local hs = Engine:HealthStacks(sid)          -- Bone Shield via Foul Bulwark (max health)
     if hs ~= nil then return hs end
     -- The modeled aura's live count is the unreliable "x1 assumed" read: don't fall back to it.
@@ -669,7 +682,13 @@ end
 function Engine:CooldownRemaining(sid)
     if API.IsReady(sid) then return 0 end
     local e = self.P and self.P.cdExpire and self.P.cdExpire[sid]
-    if e then local rem = e - GetTime(); return rem > 0 and rem or 0 end
+    if e then
+        local rem = e - GetTime()
+        -- If our cast-seeded timer already ran out while IsReady is STILL false, the
+        -- timer drifted early (stale) -- return nil rather than 0 so timeAwareQueue
+        -- never falsely promotes a still-on-cooldown spell into slot 2.
+        return rem > 0 and rem or nil
+    end
     local key = idToKey[sid]
     local ct = spec and spec.cooldownTrack and key and spec.cooldownTrack[key]
     if ct then return ct.base or 0 end
@@ -734,6 +753,11 @@ local function EvalClause(cl, S, selfSid)
     local sid = cl.spell or selfSid
     if t == "buffActive" then
         if S._sim and S._sim[sid] ~= nil then return S._sim[sid] end
+        -- Delayed predicted aura windows (e.g. Arcane Soul starting when Arcane Phoenix
+        -- expires 15s after Arcane Surge and ending 4s later): active in look-ahead
+        -- slots (S._simT > 0) so the queue transitions into/out of the window on time.
+        local win = Engine:WindowState(sid, S)
+        if win ~= nil then return win end
         if Assumed(sid, S) then return true end
         -- Untracked (no Cooldown Viewer frame) -> we can't confirm the buff, so FAIL
         -- rather than ignore-pass: a proc/buff line you're not specced into (or haven't
@@ -812,7 +836,13 @@ local function EvalClause(cl, S, selfSid)
     elseif t == "stacksMax" then return (StackCount(sid, S) or 0) <= (cl.v or 1)
     elseif t == "stacksEq"  then return (StackCount(sid, S) or 0) == (cl.v or 1)
     -- Proc glow: clean boolean when readable; nil (API missing) -> treat as not glowing.
-    elseif t == "glowing" then return API.SpellGlowing(sid) == true
+    -- In look-ahead (slot 2+), if that glowing spell was already picked earlier in the
+    -- queue (e.g. max-Salvo Arcane Barrage in slot 1), don't echo the live glow again.
+    elseif t == "glowing" then
+        if S and S._slot and S._slot > 1 and S._simPickedSids and S._simPickedSids[sid] then
+            return false
+        end
+        return API.SpellGlowing(sid) == true
     elseif t == "notGlowing" then return API.SpellGlowing(sid) == false
     -- Count drawn on the spell's Cooldown Manager icon (Sudden Death stacks on Execute).
     -- Exact when its text reads clean; unreadable (nil) fails CLOSED both ways.
@@ -887,6 +917,7 @@ local function EvalClause(cl, S, selfSid)
     elseif t == "resourceEq"  then return (S.maelstrom or 0) == (cl.v or 0)
     elseif t == "resourceReadMin" then return S.maelstromReadable == true and (S.maelstrom or 0) >= (cl.v or 0)
     elseif t == "resourceLineMin" then return Engine:ResourceAboveLine(cl.v or 0, S) == true
+    elseif t == "resourceLineMax" then return Engine:ResourceAboveLine(cl.v or 0, S) == false
     -- Energy percent (secret-safe via UnitPowerPercent). Unknown -> threshold not met.
     elseif t == "energyNearCap" then return EnergyNearCap() == true
     elseif t == "energyNotNearCap" then return EnergyNearCap() == false
@@ -933,10 +964,10 @@ function Cond.Eval(cond, S, selfSid)
     if not clauses then return EvalClause(cond, S, selfSid) end
     if #clauses == 0 then return true end
     if cond.op == "or" then
-        for _, cl in ipairs(clauses) do if EvalClause(cl, S, selfSid) then return true end end
+        for _, cl in ipairs(clauses) do if Cond.Eval(cl, S, selfSid) then return true end end
         return false
     end
-    for _, cl in ipairs(clauses) do if not EvalClause(cl, S, selfSid) then return false end end
+    for _, cl in ipairs(clauses) do if not Cond.Eval(cl, S, selfSid) then return false end end
     return true
 end
 
@@ -1018,6 +1049,9 @@ function Cond.ClauseStatus(cl, S, selfSid)
     elseif t == "resourceLineMin" then
         local v = Engine:ResourceAboveLine(cl.v or 0, S); if v == nil then return "open" end
         return v and "pass" or "fail"
+    elseif t == "resourceLineMax" then
+        local v = Engine:ResourceAboveLine(cl.v or 0, S); if v == nil then return "open" end
+        return (not v) and "pass" or "fail"
     elseif t == "healthPulse" then
         local h = API.HealthPulse(); if h == nil then return "open" end
         return h and "pass" or "fail"
@@ -1388,8 +1422,13 @@ PRIO:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
             if ct.reduce then
                 for tid, sec in pairs(ct.reduce) do if API.IsKnown(tid) then cd = cd - sec end end
             end
-            Engine.P.cdExpire[spellID] = now + cd
-            Engine.P.cdSeed[spellID] = now
+            local canon = spec.spells and spec.spells[key] or spellID
+            Engine.P.cdExpire[canon] = now + cd
+            Engine.P.cdSeed[canon] = now
+            if spellID ~= canon then
+                Engine.P.cdExpire[spellID] = now + cd
+                Engine.P.cdSeed[spellID] = now
+            end
         end
     end
     -- Cast-triggered cooldown resets (spec.cdResets): casting `key` refreshes these targets
@@ -1469,6 +1508,17 @@ PRIO:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
                 if not ex.requires or API.IsTalentSelected(ex.requires) then
                     Engine.P.assumeActive[ex.aura] = now + (ex.dur or ao.dur or 4)
                 end
+            end
+        end
+    end
+    local aw = spec.auraWindows and spec.auraWindows[key]
+    if aw then
+        Engine.P.auraWindows = Engine.P.auraWindows or {}
+        local now = GetTime()
+        for _, w in ipairs(aw) do
+            if not w.requires or API.IsTalentSelected(w.requires) then
+                local st = now + (w.delay or 0)
+                Engine.P.auraWindows[w.aura] = { start = st, stop = st + (w.dur or 4) }
             end
         end
     end
@@ -2108,7 +2158,7 @@ function Engine:ResourceAboveLine(v, S)
     if not cfg then return nil end
     local rl = self.P.rl
     local live = rl and rl.b ~= nil and rl.L ~= nil
-    if S and S._slot and S._slot > 1 then
+    if S and S._slot and S._slot > 1 and cfg.power == spec.resource then
         if not live and not S.maelstromReadable then return nil end
         return (S.maelstrom or 0) > v
     end
@@ -2624,7 +2674,7 @@ local function Repeatable(sid)
     if pc then return pc > 1, math.max(1, pc) end
 
     local maxC, curC = API.Charges(sid)
-    if maxC then
+    if maxC and maxC > 1 then
         -- Cap at the CURRENT charge count. That's secret in combat, so assume 1
         -- rather than max -- otherwise a 1-charge Lava Burst gets recommended
         -- maxCharges times. The primary re-evaluates each tick and stays correct.
@@ -2657,21 +2707,41 @@ end
 -- max), reset = cast keys that zero it. reset wins if a key is in both. An entry with a
 -- `talent` only counts while that talent is taken (otherwise it holds 0). Returns true if
 -- any counter changed, so the live caller can stamp the time (see SyncStacks).
-function Engine:AdvanceStacks(stacks, key)
+function Engine:WindowState(sid, S)
+    if not (S and S._simT and S._simT > 0) then return nil end
+    local w = self.P and self.P.auraWindows and self.P.auraWindows[sid]
+    if not w then return nil end
+    local now = S.now or GetTime()
+    local tf = now + S._simT
+    if tf >= w.start and tf < w.stop then return true end
+    if now >= w.start and now < w.stop and tf >= w.stop then return false end
+    return nil
+end
+
+function Engine:AdvanceStacks(stacks, key, S)
     if not (spec and spec.stackTrack and key and stacks) then return false end
     local touched = false
     for counterID, cfg in pairs(spec.stackTrack) do
-        local isReset, isGen = false, false
-        for _, k in ipairs(cfg.reset or {}) do if k == key then isReset = true; break end end
-        if not isReset then
-            for _, k in ipairs(cfg.gen or {}) do if k == key then isGen = true; break end end
-        end
+        local cap = (cfg.maxFn and cfg.maxFn()) or cfg.max or 99
         if not StackTalented(cfg) then
             stacks[counterID] = 0
-        elseif isReset then
-            stacks[counterID] = 0; touched = true
-        elseif isGen then
-            stacks[counterID] = math.min(cfg.max or 99, (stacks[counterID] or 0) + 1); touched = true
+        elseif cfg.delta then
+            local nv = cfg.delta(stacks[counterID] or 0, key, S, cap)
+            if nv ~= nil then
+                stacks[counterID] = math.max(0, math.min(cap, nv))
+                touched = true
+            end
+        else
+            local isReset, isGen = false, false
+            for _, k in ipairs(cfg.reset or {}) do if k == key then isReset = true; break end end
+            if not isReset then
+                for _, k in ipairs(cfg.gen or {}) do if k == key then isGen = true; break end end
+            end
+            if isReset then
+                stacks[counterID] = 0; touched = true
+            elseif isGen then
+                stacks[counterID] = math.min(cap, (stacks[counterID] or 0) + 1); touched = true
+            end
         end
     end
     return touched
@@ -2682,20 +2752,32 @@ end
 -- is gone (expired, or consumed by something we didn't model), so the counter is 0.
 -- A short grace after our own counted cast skips the read, because the Cooldown Viewer
 -- can lag a tick behind the cast that just applied the buff. Untracked / unreadable ->
--- no correction (the cast-driven count stands). Also zeroes untalented counters.
+-- no correction (the cast-driven count stands). Also zeroes untalented counters, syncs
+-- exact OOC counts, and snaps to max when a max-stack glow/aura is active.
 function Engine:SyncStacks(now)
     if not (spec and spec.stackTrack) then return end
     local P = self.P
     P.stacks = P.stacks or {}
     P.stackTouched = P.stackTouched or {}
     for counterID, cfg in pairs(spec.stackTrack) do
+        local cap = (cfg.maxFn and cfg.maxFn()) or cfg.max or 99
         if not StackTalented(cfg) then
             P.stacks[counterID] = 0
-        elseif cfg.aura and (P.stacks[counterID] or 0) > 0 and API.IsTracked(cfg.aura) then
-            local grace = cfg.grace or 1.0
-            if now - (P.stackTouched[counterID] or -1e9) > grace
-                and API.IsAuraActive(cfg.aura) == false then
-                P.stacks[counterID] = 0
+        else
+            if cfg.aura and not InCombatLockdown() then
+                local real = API.AuraStackCount(cfg.aura)
+                if real ~= nil then P.stacks[counterID] = math.max(0, math.min(cap, real)) end
+            end
+            if cfg.maxGlow and API.SpellGlowing(cfg.maxGlow) then
+                P.stacks[counterID] = cap
+            elseif cfg.maxAura and API.IsAuraActive(cfg.maxAura) == true then
+                P.stacks[counterID] = cap
+            elseif cfg.aura and (P.stacks[counterID] or 0) > 0 and API.IsTracked(cfg.aura) then
+                local grace = cfg.grace or 1.0
+                if now - (P.stackTouched[counterID] or -1e9) > grace
+                    and API.IsAuraActive(cfg.aura) == false then
+                    P.stacks[counterID] = 0
+                end
             end
         end
     end
@@ -2925,9 +3007,9 @@ PRIO:On("UNIT_MAXHEALTH", function(unit)
     if m then Engine:HealthStacksObserve(m) end
 end)
 
-local function ApplyEffects(sim, key)
+local function ApplyEffects(sim, key, S)
     -- Predicted stacks advance for every cast, independent of spellEffects.
-    if sim.stacks then Engine:AdvanceStacks(sim.stacks, key) end
+    if sim.stacks then Engine:AdvanceStacks(sim.stacks, key, S) end
     local sc = SuperchargeAfter(sim.superCharge, key)
     if sc then sim.superCharge = sc end
     local fx = spec and spec.spellEffects and key and spec.spellEffects[key]
@@ -3263,6 +3345,8 @@ function Engine:Evaluate()
     S._sim = sim.aura
     S._simStacks = sim.stacks
     S._simUsedCharges = usedCharges   -- charges spent earlier in this look-ahead (chargesFull)
+    local simPickedSids = {}
+    S._simPickedSids = simPickedSids
     -- Max-health Bone Shield count for the look-ahead (nil = unknown -> conditions fail closed).
     local hsCfg = spec.healthStacks
     S._simHS = hsCfg and self:HealthStacks(hsCfg.aura) or nil
@@ -3293,7 +3377,7 @@ function Engine:Evaluate()
         if castKey and castSid then
             castingNow = true
             simCastKeys[castKey] = true
-            ApplyEffects(sim, castKey)
+            ApplyEffects(sim, castKey, S)
             -- A CHANNEL (Fists of Fury, Celestial Conduit) pays its Chi/Energy at channel
             -- START, so the live resource read already reflects it -- re-applying the cost
             -- here double-spent it, starved every spender in the look-ahead, and left Tiger
@@ -3537,7 +3621,7 @@ function Engine:Evaluate()
         picks[1] = e
         local ik = idToKey[injectSid]
         if ik then
-            ApplyEffects(sim, ik); ApplyResourceDelta(sim, ik, injectSid, S); ApplyEnergy(sim, ik); ApplyRunes(sim, ik)
+            ApplyEffects(sim, ik, S); ApplyResourceDelta(sim, ik, injectSid, S); ApplyEnergy(sim, ik); ApplyRunes(sim, ik)
             AdvanceClock(sim)
             sim.lastCastKey, sim.lastCastID = ik, injectSid
         end
@@ -3676,7 +3760,7 @@ function Engine:Evaluate()
             picks[slot].comingUp = true
             if not (picks[slot].noResource or picks[slot].notReady) then picks[slot].notReady = true end
         end
-        ApplyEffects(sim, fkey)                             -- advance the look-ahead
+        ApplyEffects(sim, fkey, S)                          -- advance the look-ahead
         ApplyResourceDelta(sim, fkey, pick.sid, S)
         ApplyEnergy(sim, fkey)                              -- spend the Energy floor
         ApplyRunes(sim, fkey)                               -- spend runes, credit one slot of regen
@@ -3684,6 +3768,7 @@ function Engine:Evaluate()
         AdvanceHS(fkey)                                     -- Bone Shield: + yield, - melee
         sim.lastCastKey, sim.lastCastID = fkey, pick.sid    -- "this slot cast" for the next
         if fkey then simCastKeys[fkey] = true end
+        simPickedSids[pick.sid] = true
         -- Cast-triggered cooldown resets: make each (talent-enabled) target ready for the
         -- rest of the queue and clear its single-use dedup so it can be picked again.
         local resets = spec.cdResets and fkey and spec.cdResets[fkey]
@@ -3713,6 +3798,7 @@ function Engine:Evaluate()
     S._sim = nil
     S._simStacks = nil
     S._simUsedCharges = nil
+    S._simPickedSids = nil
     S._simHS = nil
     S._slot = nil
 

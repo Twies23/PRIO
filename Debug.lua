@@ -267,6 +267,9 @@ function Debug:Update()
             local ok, err = pcall(function()
             if d.kind == "buff" then
                 set(id, auraText(d.spell))
+            elseif d.kind == "glow" then
+                local g = API.SpellGlowing and API.SpellGlowing(d.spell)
+                set(id, g == true and "|cff0cd29fGLOWING|r" or (g == false and "|cff5a6a76off|r" or "|cff5a6a76-|r"))
             elseif d.kind == "cd" then
                 set(id, cdText(d.spell))
             elseif d.kind == "charges" then

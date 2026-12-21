@@ -129,6 +129,11 @@ local function modelFor(spec)
     }
     local abilities, auras = {}, {}
     if spec then
+        if spec.setup then
+            for _, it in ipairs(spec.setup) do
+                if it.kind == "audioLine" then general[#general + 1] = it end
+            end
+        end
         local req = requiredSpells(spec)
 
         -- Abilities column. Priority spells (recommended, for your cooldown display), plus
@@ -197,6 +202,10 @@ local function statusOf(it)
     elseif it.kind == "pandemic" then
         if API.InPandemic and API.InPandemic(it.spell) == true then Setup.confirmed[it.spell] = true end
         return Setup.confirmed[it.spell] and "ok" or "warn"
+    elseif it.kind == "audioLine" then
+        local cur = API.PowerLineThreshold and API.PowerLineThreshold(it.power)
+        if cur and cur == (it.target or 20) then return "ok" end
+        return it.optional and "warn" or "bad"
     elseif it.kind == "info" then
         return "info"
     end
@@ -221,6 +230,15 @@ local function acquireRow()
     f.dot:SetPoint("TOPLEFT", 2, -6)
     f.name = UI.Font(f, 14, C.head);  f.name:SetPoint("TOPLEFT", 22, -3)
     f.state = UI.Font(f, 12, C.muted); f.state:SetPoint("TOPRIGHT", -2, -4); f.state:SetJustifyH("RIGHT")
+    local b = CreateFrame("Button", nil, f)
+    b:SetSize(72, 20); b:SetPoint("TOPRIGHT", -2, -2)
+    local bg = UI.Solid(b, "BACKGROUND", C.accent, 0.16); bg:SetAllPoints()
+    local t = UI.Font(b, 11.5, C.accent); t:SetPoint("CENTER"); t:SetText("Fix")
+    b:SetScript("OnEnter", function() bg:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.30) end)
+    b:SetScript("OnLeave", function() bg:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.16) end)
+    b._text = t
+    b:Hide()
+    f.fix = b
     f.hint = UI.Font(f, 11.5, C.muted); f.hint:SetPoint("TOPLEFT", 22, -22)
     f.hint:SetWidth(430); f.hint:SetJustifyH("LEFT"); f.hint:SetWordWrap(true)
     f._used = true
@@ -388,9 +406,37 @@ function Setup:Update()
     local spec = specID and PRIO.specs and PRIO.specs[specID]
     if (spec and spec.key or "none") ~= builtKey then self:Rebuild(spec) end
     for _, row in ipairs(rows) do
-        local st = STATE[statusOf(row.item)] or STATE.warn
+        local stKey = statusOf(row.item)
+        local st = STATE[stKey] or STATE.warn
         row.frame.dot:SetColorTexture(st.col[1], st.col[2], st.col[3], 1)
-        if row.frame.state then   -- full rows only; compact column rows carry status via the dot
+        if row.frame.fix then
+            local it = row.item
+            if it.kind == "audioLine" and stKey ~= "ok" and PRIO.AudioSetup then
+                row.frame.fix._text:SetText("Fix")
+                row.frame.fix:SetScript("OnClick", function()
+                    PRIO:AudioSetup(it.target or 20)
+                    Setup:Update()
+                end)
+                row.frame.fix:Show()
+                if row.frame.state then row.frame.state:Hide() end
+            elseif it.kind == "cdm" and _G.CooldownViewerSettings and not InCombatLockdown() then
+                row.frame.fix._text:SetText("Open CDM")
+                row.frame.fix:SetScript("OnClick", function()
+                    if not InCombatLockdown() and _G.CooldownViewerSettings then
+                        pcall(_G.CooldownViewerSettings.Show, _G.CooldownViewerSettings)
+                    end
+                end)
+                row.frame.fix:Show()
+                if row.frame.state then row.frame.state:Hide() end
+            else
+                row.frame.fix:Hide()
+                if row.frame.state then
+                    row.frame.state:Show()
+                    row.frame.state:SetText(st.txt)
+                    row.frame.state:SetTextColor(st.col[1], st.col[2], st.col[3], 1)
+                end
+            end
+        elseif row.frame.state then   -- full rows only; compact column rows carry status via the dot
             row.frame.state:SetText(st.txt)
             row.frame.state:SetTextColor(st.col[1], st.col[2], st.col[3], 1)
         end

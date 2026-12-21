@@ -11,6 +11,12 @@ PRIO.Changelog = Changelog
 
 -- Newest first. { version, { line, line, ... } }
 local ENTRIES = {
+    { "1.6.1", {
+        "Arcane Mage: anchored Arcane Salvo stack tracking (Expanded Mind, Focusing Crystal, Overpowered Missiles, Polished Focus, Spellfire Salvo 20/25 cap, Barrage glow anchor) and Arcane Soul look-ahead prediction when Arcane Phoenix expires.",
+        "Arcane Mage: updated to the exact 12.1 Sunfury priority & opener (Surge -> Missiles -> Barrage -> TotM), added Touch of the Magi / Arcane Surge sync (holds TotM if Surge is <15s away), 2-charge Arcane Orb tracking, and optional Mana Audio Assist (Every 20%) conservation.",
+        "Setup: added a one-click Fix button for Audio Assist Mana alerts and an Open CDM shortcut in /prio setup.",
+        "Engine fixes (all specs): fixed 1-charge spells (like Touch of the Magi) leaking into slot 2 while on cooldown, stopped live proc glows from echoing into slots 2-3 after slot 1 spends them, and guarded stale cooldown timers.",
+    } },
     { "1.6.0", {
         "New spec: Arcane Mage (Sunfury) with complex ST and AoE (3+ targets) lists, Arcane Intellect pre-combat check, and Sunfury openers. Arcane Charges (0-4) read cleanly in combat.",
         "Arcane Sunfury tracking: Arcane Salvo stacks (25-stack cap & 12+ Clearcasting Barrage), Arcane Soul Barrage spam, pre-Touch of the Magi Barrage, Overpowered Missiles, Glorious Incandescence, Intuition, and Prismatic Bolt (81+ Arcane Blast override).",

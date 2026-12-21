@@ -437,14 +437,18 @@ end
 -- equals the threshold the alert manager reports right now. Then set it and read it back.
 function PRIO:AudioSetup(target)
     local API = PRIO.API
-    local RP = (Enum and Enum.PowerType and Enum.PowerType.RunicPower) or 6
+    local specID = API.GetSpecID()
+    local spec = specID and PRIO.specs and PRIO.specs[specID]
+    local pt = (spec and spec.resourceLines and spec.resourceLines.power)
+            or (Enum and Enum.PowerType and Enum.PowerType.RunicPower) or 6
+    local rlabel = (spec and spec.resourceLines and spec.resourceLines.label) or "Runic Power"
     local tag = "|cff0cd29fPRIO|r audio setup: "
     if InCombatLockdown() then print(tag .. "leave combat first."); return end
     if target < 10 or target > 100 or target % 10 ~= 0 then print(tag .. "use 10, 20, ... 100."); return end
-    local cur = API.PowerLineThreshold and API.PowerLineThreshold(RP)
+    local cur = API.PowerLineThreshold and API.PowerLineThreshold(pt)
     if cur == nil then print(tag .. "|cffe0685aAudio Assist isn't loaded|r (Options > Accessibility > Audio Assist)."); return end
     if cur == 0 then
-        print(tag .. "|cffe0a03aturn on|r Options > Accessibility > Audio Assist > |cffffd200Say Your Runic Power|r first (volume 0 is fine), then run this again.")
+        print(tag .. "|cffe0a03aturn on|r Options > Accessibility > Audio Assist > |cffffd200Say Your " .. rlabel .. "|r first (volume 0 is fine), then run this again.")
         return
     end
     if cur == target then print(tag .. ("already Every %d%% -- nothing to do."):format(target)); return end
@@ -1288,6 +1292,89 @@ SlashCmdList.PRIO = function(msg)
             or "off"))
     elseif msg == "log" then
         PRIO:ToggleProbeLog()
+    elseif msg == "cdprobe" then
+        -- Dump raw cooldown/override/charge reads for the current spec's cooldown-tracked
+        -- spells straight to /prio log (run IN COMBAT while a spell is on CD).
+        local API = PRIO.API
+        local id = API.GetSpecID(); local spec = id and PRIO.specs and PRIO.specs[id]
+        if not spec then print("|cff0cd29fPRIO|r: no supported spec active."); return end
+        local function fmt(v)
+            if v == nil then return "nil" end
+            if issecretvalue and issecretvalue(v) then return "<SECRET>" end
+            return tostring(v)
+        end
+        PRIO:ProbeLog(("---- cdprobe (%s, %s) ----"):format(spec.key or "?", InCombatLockdown() and "combat" or "ooc"))
+        for key in pairs(spec.cooldownTrack or {}) do
+            local sid = spec.spells and spec.spells[key]
+            if sid then
+                local ovr = C_Spell and C_Spell.GetOverrideSpell and select(2, pcall(C_Spell.GetOverrideSpell, sid))
+                local info = C_Spell and C_Spell.GetSpellCooldown and select(2, pcall(C_Spell.GetSpellCooldown, sid))
+                local isAct = type(info) == "table" and fmt(info.isActive) or "no-tbl"
+                local isGcd = type(info) == "table" and fmt(info.isOnGCD) or "no-tbl"
+                local st    = type(info) == "table" and fmt(info.startTime) or "no-tbl"
+                local dur   = type(info) == "table" and fmt(info.duration) or "no-tbl"
+                local rem   = PRIO.Engine and PRIO.Engine.CooldownRemaining and PRIO.Engine:CooldownRemaining(sid)
+                local exp   = PRIO.Engine and PRIO.Engine.P and PRIO.Engine.P.cdExpire and PRIO.Engine.P.cdExpire[sid]
+                local chg   = C_Spell and C_Spell.GetSpellCharges and select(2, pcall(C_Spell.GetSpellCharges, sid))
+                local chgS  = type(chg) == "table" and (fmt(chg.currentCharges) .. "/" .. fmt(chg.maxCharges)) or "nil"
+                PRIO:ProbeLog(("%-16s sid=%d ovr=%s ready=%s usable=%s chg=%s rem=%s exp=%s | isActive=%s isOnGCD=%s start=%s dur=%s"):format(
+                    key, sid, fmt(ovr), fmt(API.IsReady(sid)), fmt(API.IsUsable(sid)), chgS,
+                    fmt(rem), exp and string.format("%.1fs", exp - GetTime()) or "nil",
+                    isAct, isGcd, st, dur))
+            end
+        end
+        local ev = PRIO.Engine and PRIO.Engine.Evaluate and PRIO.Engine:Evaluate()
+        if ev then
+            local q = {}
+            for _, x in ipairs(ev.queue or {}) do q[#q + 1] = (x.name or "?") .. (x.notReady and "(dim)" or "") end
+            PRIO:ProbeLog(("EVAL mode=%s primary=%s%s  queue=[%s]"):format(
+                tostring(ev.modeLabel), ev.primary and ev.primary.name or "nil",
+                ev.primary and ev.primary.notReady and "(dim)" or "", table.concat(q, ", ")))
+        end
+        PRIO:ToggleProbeLog()
+    elseif msg == "salvoprobe" then
+        -- Arcane Salvo event probe: logs UNIT_AURA updateInfo, COMBAT_TEXT_UPDATE,
+        -- casts/channels, and live Salvo/OPM/Barrage-glow state to /prio log.
+        PRIO._salvoProbe = PRIO._salvoProbe or {}
+        local W = PRIO._salvoProbe
+        if not W.frame then
+            W.frame = CreateFrame("Frame")
+            W.frame:RegisterUnitEvent("UNIT_AURA", "player")
+            W.frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+            W.frame:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
+            W.frame:RegisterEvent("COMBAT_TEXT_UPDATE")
+            W.frame:SetScript("OnEvent", function(_, ev, a1, a2, a3)
+                if not W.armed then return end
+                local dt = GetTime() - (W.t0 or GetTime())
+                local tag = InCombatLockdown() and "[combat]" or "[ooc]"
+                local API = PRIO.API
+                local sUp = API.IsAuraActive(1242974)
+                local sCnt = API.AuraStackCount(1242974)
+                local opm = API.IsAuraActive(1277009)
+                local bGlow = API.SpellGlowing(44425)
+                local state = ("salvo=%s(%s) opm=%s glow=%s"):format(
+                    tostring(sUp), tostring(sCnt), tostring(opm), tostring(bGlow))
+                if ev == "UNIT_AURA" then
+                    local info = type(a2) == "table" and a2 or {}
+                    local nAdd = info.addedAuras and #info.addedAuras or 0
+                    local nUpd = info.updatedAuraInstanceIDs and #info.updatedAuraInstanceIDs or 0
+                    local nRem = info.removedAuraInstanceIDs and #info.removedAuraInstanceIDs or 0
+                    if nAdd > 0 or nUpd > 0 or nRem > 0 then
+                        PRIO:ProbeLog(("UNIT_AURA +%d ~%d -%d  %s  %s @%.2f"):format(nAdd, nUpd, nRem, state, tag, dt))
+                    end
+                elseif ev == "COMBAT_TEXT_UPDATE" then
+                    PRIO:ProbeLog(("CTU(%s)  %s  %s @%.2f"):format(tostring(a1), state, tag, dt))
+                else
+                    local name = API.SpellName(a3) or tostring(a3)
+                    PRIO:ProbeLog(("%s %s(%s)  %s  %s @%.2f"):format(ev, name, tostring(a3), state, tag, dt))
+                end
+            end)
+        end
+        W.armed = not W.armed; W.t0 = GetTime()
+        PRIO:ProbeLog(W.armed and "---- salvoprobe ARMED ----" or "---- salvoprobe off ----")
+        print("|cff0cd29fPRIO|r salvoprobe: " .. (W.armed
+            and "|cff0cd29fARMED|r -- cast Blast/Missiles/OPM/Barrage on dummy, then /prio salvoprobe & /prio log"
+            or "off"))
     elseif msg == "audiosetup" or msg:match("^audiosetup %d+$") then
         PRIO:AudioSetup(tonumber(msg:match("%d+")) or 30)
     elseif msg == "resourcedebug" or msg == "resdebug" or msg == "res" then

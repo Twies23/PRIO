@@ -22,6 +22,7 @@ local ADDON, PRIO = ...
 local API = PRIO.API
 PRIO.specs = PRIO.specs or {}
 
+local MANA           = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
 local ARCANE_CHARGES = (Enum and Enum.PowerType and Enum.PowerType.ArcaneCharges) or 16
 
 -- Verified live 12.1 IDs (from /prio tracked).
@@ -46,63 +47,84 @@ local ID_PRISMATIC_BOLT    = 1295942  -- Prismatic Bolt! (TrackedBuff #1295923 l
 local ID_ARCANE_SOUL       = 451038   -- Arcane Soul (TrackedBar #451038)
 local ID_ARCANE_SURGE_BUFF = 365362   -- Arcane Surge buff (TrackedBar #365350 linked=365362)
 
+-- Verified passive talent IDs (from in-game tooltips) modifying Arcane Salvo & Arcane Soul.
+local ID_SPELLFIRE_SALVO   = 1260616  -- Spellfire Salvo: Arcane Salvo max 20 -> 25
+local ID_EXPANDED_MIND     = 1243557  -- Expanded Mind: Blast/Pulse +2, Orb +1, Prismatic Bolt +4 Salvo
+local ID_FOCUSING_CRYSTAL  = 461257   -- Focusing Crystal: 50%/wave extra Salvo (~7 avg vs 5 base)
+local ID_POLISHED_FOCUS    = 1261082  -- Polished Focus: Barrage at >=20 Salvo refunds 3 Salvo
+local ID_MEMORY_OF_ALAR    = 449619   -- Memory of Al'ar: Arcane Soul 4s when Arcane Phoenix expires (15s after Surge)
+
+-- Helper: is Arcane Soul active right now OR predicted active at the current look-ahead slot?
+local function ArcaneSoulUp(S)
+    if S and S._sim and S._sim[ID_ARCANE_SOUL] ~= nil then return S._sim[ID_ARCANE_SOUL] end
+    local win = PRIO.Engine and PRIO.Engine.WindowState and PRIO.Engine:WindowState(ID_ARCANE_SOUL, S)
+    if win ~= nil then return win end
+    return API.IsAuraActive(ID_ARCANE_SOUL) == true
+end
+
 -- Condition builders -----------------------------------------------------------
 local function AND(...) return { op = "and", clauses = { ... } } end
 local function OR(...)  return { op = "or",  clauses = { ... } } end
-local function buffUp(id)       return { type = "buffActive",  spell = id } end
-local function cdReady(id)      return { type = "cdReady",     spell = id } end
-local function glow(id)         return { type = "glowing",     spell = id } end
-local function acMin(n)         return { type = "resourceMin", v = n } end
-local function acMax(n)         return { type = "resourceMax", v = n } end
+local function buffUp(id)        return { type = "buffActive",  spell = id } end
+local function cdReady(id)       return { type = "cdReady",     spell = id } end
+local function cdRemainMin(id,s) return { type = "cdRemainMin", spell = id, v = s } end
+local function glow(id)          return { type = "glowing",     spell = id } end
+local function talentNo(id)     return { type = "talentNo",    spell = id } end
+local function acMin(n)         return { type = "resourceMin",     v = n } end
+local function acMax(n)         return { type = "resourceMax",     v = n } end
+local function manaMax(n)       return { type = "resourceLineMax", v = n } end
 local function stacksMin(id, n) return { type = "stacksMin",   spell = id, v = n } end
+local function stacksMax(id, n) return { type = "stacksMax",   spell = id, v = n } end
+local function enemiesMin(n)    return { type = "enemiesMin",  v = n } end
 local function preset(key)      return { type = "preset:" .. key } end
 
 --------------------------------------------------------------------------------
--- SINGLE TARGET (Sunfury — Complex, Patch 12.1)
---   1. Sync Arcane Surge (90s) + Barrage -> Touch of the Magi (45s).
---   2. Spam Arcane Barrage during Arcane Soul (refunds 4 Charges + Clearcasting).
---   3. Send Prismatic Bolt (Arcane Blast override at 81+) immediately when low
---      on Charges so we snap back to 4 Charges without overcapping.
---   4. Prevent Arcane Salvo overcap (25 stacks -> Barrage at 4 Charges).
---   5. Channel Clearcasting / Overpowered Missiles to feed Arcane Salvo.
---   6. Complex Sunfury Barrage rules: Glorious Incandescence, Intuition, or
---      4 Charges + Clearcasting + >=12 Arcane Salvo.
---   7. Arcane Orb at <=2 Charges, Arcane Blast filler.
+-- SINGLE TARGET (Sunfury — exact Wowhead 12.1 priority + tooltip tips)
+--   0. Sync Arcane Surge + pre-TotM Barrage (4 Charges, >=8 Salvo) + TotM.
+--   1. Arcane Missiles with Clearcasting and <12 Arcane Salvo.
+--   2. Arcane Barrage while Arcane Soul is active.
+--   3. Prismatic Bolt (Arcane Blast override at 81+).
+--   4. Arcane Barrage at 4 Charges + Clearcasting + >=12 Arcane Salvo.
+--   5. Arcane Barrage at 4 Charges + max Arcane Salvo (20 / 25 / glow).
+--   6. Arcane Orb at <3 Arcane Charges.
+--   7. Arcane Blast filler.
+--   8. Arcane Barrage OOM fallback (only reached if Arcane Blast is unusable).
 --------------------------------------------------------------------------------
 local st = {
     { spell = "ArcaneSurge" },
-    { spell = "ArcaneBarrage",  cond = AND(acMin(4), cdReady(ID_TOTM)) },
-    { spell = "TouchOfTheMagi" },
+    { spell = "ArcaneBarrage",  cond = AND(acMin(4), cdReady(ID_TOTM), preset("totmSynced"), stacksMin(ID_ARCANE_SALVO, 8)) },
+    { spell = "TouchOfTheMagi", cond = preset("totmSynced") },
+    { spell = "ArcaneMissiles", cond = AND(preset("clearcastingUp"), stacksMax(ID_ARCANE_SALVO, 11)) },
     { spell = "ArcaneBarrage",  cond = preset("arcaneSoulUp") },
-    { spell = "ArcaneBlast",    cond = AND(preset("prismaticBoltUp"), acMax(3)) },
-    { spell = "ArcaneBarrage",  cond = AND(acMin(4), stacksMin(ID_ARCANE_SALVO, 25)) },
-    { spell = "ArcaneMissiles", cond = preset("overpoweredMissilesUp") },
-    { spell = "ArcaneMissiles", cond = preset("clearcastingUp") },
-    { spell = "ArcaneBarrage",  cond = AND(acMin(4), preset("barrageProc")) },
+    { spell = "ArcaneBlast",    cond = preset("prismaticBoltUp") },
     { spell = "ArcaneBarrage",  cond = AND(acMin(4), preset("clearcastingUp"), stacksMin(ID_ARCANE_SALVO, 12)) },
+    { spell = "ArcaneBarrage",  cond = AND(acMin(4), preset("salvoMax")) },
     { spell = "ArcaneOrb",      cond = acMax(2) },
+    { spell = "ArcaneBarrage",  cond = AND(acMin(4), manaMax(20), cdRemainMin(ID_ARCANE_SURGE, 15)) },
     { spell = "ArcaneBlast" },
+    { spell = "ArcaneBarrage" },
 }
 
 --------------------------------------------------------------------------------
--- AoE (Sunfury — Complex, 3+ targets, Patch 12.1)
--- Promotes Arcane Orb on CD when <4 Charges and weaves Arcane Explosion when
--- building Charges in melee range, with Arcane Blast as ranged fallback.
+-- AoE (Sunfury — 3+ targets, Patch 12.1)
+-- Same core flow, plus the 5+ target Orb-ready Barrage dump (>=12 Salvo) and
+-- Arcane Explosion when building Charges in melee range.
 --------------------------------------------------------------------------------
 local aoe = {
     { spell = "ArcaneSurge" },
-    { spell = "ArcaneBarrage",   cond = AND(acMin(4), cdReady(ID_TOTM)) },
-    { spell = "TouchOfTheMagi" },
+    { spell = "ArcaneBarrage",   cond = AND(acMin(4), cdReady(ID_TOTM), preset("totmSynced"), stacksMin(ID_ARCANE_SALVO, 8)) },
+    { spell = "TouchOfTheMagi",  cond = preset("totmSynced") },
+    { spell = "ArcaneMissiles",  cond = AND(preset("clearcastingUp"), stacksMax(ID_ARCANE_SALVO, 11)) },
     { spell = "ArcaneBarrage",   cond = preset("arcaneSoulUp") },
-    { spell = "ArcaneBlast",     cond = AND(preset("prismaticBoltUp"), acMax(3)) },
+    { spell = "ArcaneBlast",     cond = preset("prismaticBoltUp") },
+    { spell = "ArcaneBarrage",   cond = AND(acMin(4), preset("clearcastingUp"), stacksMin(ID_ARCANE_SALVO, 12)) },
+    { spell = "ArcaneBarrage",   cond = AND(acMin(4), preset("salvoMax")) },
+    { spell = "ArcaneBarrage",   cond = AND(acMin(4), cdReady(ID_ARCANE_ORB), stacksMin(ID_ARCANE_SALVO, 12), enemiesMin(5)) },
     { spell = "ArcaneOrb",       cond = acMax(3) },
-    { spell = "ArcaneBarrage",   cond = AND(acMin(4), stacksMin(ID_ARCANE_SALVO, 25)) },
-    { spell = "ArcaneMissiles",  cond = preset("overpoweredMissilesUp") },
-    { spell = "ArcaneMissiles",  cond = preset("clearcastingUp") },
-    { spell = "ArcaneBarrage",   cond = AND(acMin(4), preset("barrageProc")) },
-    { spell = "ArcaneBarrage",   cond = AND(acMin(4), stacksMin(ID_ARCANE_SALVO, 12)) },
     { spell = "ArcaneExplosion", cond = acMax(3) },
+    { spell = "ArcaneBarrage",   cond = AND(acMin(4), manaMax(20), cdRemainMin(ID_ARCANE_SURGE, 15)) },
     { spell = "ArcaneBlast" },
+    { spell = "ArcaneBarrage" },
 }
 
 local spec = {
@@ -112,7 +134,10 @@ local spec = {
     specID        = 62,
     resource      = ARCANE_CHARGES,
     resourceLabel = "Arcane Charges",
-    defaultsRevision = 1,
+    maelstromMax  = 4,
+    -- Optional Combat Audio Alerts Mana band tracking (/prio audiosetup 20|30, /prio resourcedebug).
+    resourceLines = { power = MANA, label = "Mana", defaultStep = 20, downKeys = { ArcaneBlast = true, ArcaneExplosion = true } },
+    defaultsRevision = 5,
 
     -- Collapse Cleave into AoE at 3+ targets so only ST / AoE show.
     cleaveAt = 3,
@@ -162,10 +187,16 @@ local spec = {
           clause = buffUp(ID_OVERPOWERED_MISS) },
         { key = "arcaneSoulUp", label = "Arcane Soul active (Sunfury)",
           clause = buffUp(ID_ARCANE_SOUL) },
+        { key = "salvoMax", label = "Arcane Salvo at max (20 / 25 or Barrage glow)",
+          clause = OR(glow(ID_ARCANE_BARRAGE), buffUp(ID_INTUITION),
+                      AND(talentNo(ID_SPELLFIRE_SALVO), stacksMin(ID_ARCANE_SALVO, 20)),
+                      stacksMin(ID_ARCANE_SALVO, 25)) },
         { key = "barrageProc", label = "Barrage proc (Glorious Incand. / Intuition)",
           clause = OR(buffUp(ID_GLORIOUS_INCAND), buffUp(ID_INTUITION)) },
         { key = "prismaticBoltUp", label = "Prismatic Bolt proc (81+)",
           clause = buffUp(ID_PRISMATIC_BOLT) },
+        { key = "totmSynced", label = "TotM synced (Arcane Surge up or CD >= 15s)",
+          clause = OR(buffUp(ID_ARCANE_SURGE_BUFF), cdRemainMin(ID_ARCANE_SURGE, 15)) },
         { key = "totmUp", label = "Touch of the Magi active",
           clause = buffUp(ID_TOTM_DEBUFF) },
         { key = "surgeUp", label = "Arcane Surge active",
@@ -189,12 +220,14 @@ local spec = {
           hint = "Apex (81+): track Prismatic Bolt in Tracked Buffs so PRIO immediately fires the Arcane Blast override." },
         { kind = "trackedAura", label = "Touch of the Magi tracked", spell = ID_TOTM_DEBUFF, optional = true,
           hint = "Optional: track Touch of the Magi in Tracked Buffs for burst-window conditions." },
+        { kind = "audioLine", label = "Audio Assist: Say Your Mana (Every 20%)", power = MANA, target = 20, optional = true,
+          hint = "Optional (leveling / Mana conserve): enable Options -> Accessibility -> Audio Assist -> Say Your Mana: Every 20% (volume 0 is fine), or run /prio audiosetup 20." },
     },
 
-    -- Sunfury opener (12.1): Surge -> (Barrage if at 4 Charges) -> Touch of the Magi -> priority.
+    -- Sunfury opener (Wowhead 12.1): Arcane Surge -> Arcane Missiles -> Arcane Barrage -> Touch of the Magi.
     openerReady = { "ArcaneSurge", "TouchOfTheMagi" },
-    opener      = { "ArcaneSurge", "TouchOfTheMagi" },
-    openerAoe   = { "ArcaneOrb", "ArcaneSurge", "TouchOfTheMagi" },
+    opener      = { "ArcaneSurge", "ArcaneMissiles", "ArcaneBarrage", "TouchOfTheMagi" },
+    openerAoe   = { "ArcaneSurge", "ArcaneMissiles", "ArcaneBarrage", "TouchOfTheMagi" },
 
     precombat = {
         { spell = "ArcaneIntellect", aura = ID_ARCANE_INTELLECT },
@@ -217,8 +250,10 @@ local spec = {
     -- Time-aware look-ahead for Arcane Orb (20s), Touch of the Magi (45s), Arcane Surge (90s).
     timeAwareQueue = true,
 
+    chargeTrack = {
+        ArcaneOrb = { max = 1, recharge = 20 },   -- scales to 2 charges automatically via API.ChargeFull
+    },
     cooldownTrack = {
-        ArcaneOrb      = { base = 20 },
         TouchOfTheMagi = { base = 45 },
         ArcaneSurge    = { base = 90 },
     },
@@ -227,8 +262,7 @@ local spec = {
     ResourceDelta = function(_, key, _, S)
         local cur = (S and S.maelstrom) or 0
         if key == "ArcaneBarrage" then
-            local soulUp = (S and S._sim and S._sim[ID_ARCANE_SOUL]) or (API.IsAuraActive(ID_ARCANE_SOUL) == true)
-            if soulUp then return 4 - cur end          -- Arcane Soul Barrage refunds to 4 Charges
+            if ArcaneSoulUp(S) then return 4 - cur end -- Arcane Soul Barrage refunds to 4 Charges
             return -cur                                -- normal Barrage spends all Charges -> 0
         elseif key == "TouchOfTheMagi" then
             return 4 - cur                             -- immediately grants 4 Arcane Charges
@@ -244,6 +278,64 @@ local spec = {
         end
         return 0
     end,
+
+    -- Anchored cast-based Arcane Salvo stack tracker (since CDM stack count is secret in combat).
+    -- Anchors: 0 on missing CDM buff or Barrage spend (3 with Polished Focus at >=20),
+    --          max (20, or 25 with Spellfire Salvo) on Barrage glow / Intuition / Overpowered Missiles,
+    --          exact real stack count out of combat.
+    stackTrack = {
+        [ID_ARCANE_SALVO] = {
+            max = 20,
+            maxFn = function()
+                if API.IsAuraActive(ID_OVERPOWERED_MISS) == true and PRIO.Engine and PRIO.Engine.P then
+                    PRIO.Engine.P.opmSeen = GetTime()
+                end
+                return API.IsTalentSelected(ID_SPELLFIRE_SALVO) and 25 or 20
+            end,
+            aura = ID_ARCANE_SALVO,
+            maxGlow = ID_ARCANE_BARRAGE,
+            maxAura = ID_INTUITION,
+            delta = function(cur, key, S, cap)
+                -- Track Overpowered Missiles right before the cast consumes the buff
+                -- (UNIT_SPELLCAST_SUCCEEDED can fire a tick after 1277009 drops).
+                local P = PRIO.Engine and PRIO.Engine.P
+                local now = GetTime()
+                if API.IsAuraActive(ID_OVERPOWERED_MISS) == true then
+                    if P then P.opmSeen = now end
+                end
+                if key == "ArcaneBarrage" then
+                    if ArcaneSoulUp(S) then return cur + 5 end -- Memory of Al'ar: +5 Salvo, doesn't consume
+                    if API.IsTalentSelected(ID_POLISHED_FOCUS) and cur >= 20 then return 3 end
+                    return 0
+                elseif key == "ArcaneMissiles" then
+                    local opm = (S and S._sim and S._sim[ID_OVERPOWERED_MISS])
+                             or (API.IsAuraActive(ID_OVERPOWERED_MISS) == true)
+                             or (not S and P and P.opmSeen and (now - P.opmSeen) <= 1.5)
+                    if opm then
+                        if not S and P then P.opmSeen = nil end
+                        return cap                             -- Overpowered Missiles -> instant max Salvo
+                    end
+                    local add = API.IsTalentSelected(ID_FOCUSING_CRYSTAL) and 7 or 5
+                    return cur + add
+                elseif key == "ArcaneBlast" then
+                    if not API.IsTalentSelected(ID_EXPANDED_MIND) then return nil end
+                    local pbUp = (S and S._sim and S._sim[ID_PRISMATIC_BOLT])
+                              or (API.IsAuraActive(ID_PRISMATIC_BOLT) == true)
+                    return cur + (pbUp and 4 or 2)             -- Expanded Mind: Prismatic Bolt +4, Blast +2
+                elseif key == "ArcaneOrb" then
+                    if API.IsTalentSelected(ID_EXPANDED_MIND) then return cur + 1 end
+                end
+                return nil
+            end,
+        },
+    },
+
+    -- Predict Arcane Soul (4s window starting when Arcane Phoenix expires 15s after Arcane Surge).
+    auraWindows = {
+        ArcaneSurge = {
+            { aura = ID_ARCANE_SOUL, delay = 15, dur = 4, requires = ID_MEMORY_OF_ALAR },
+        },
+    },
 
     -- Cast-seeded burst window durations for look-ahead.
     auraDurations = {
@@ -269,7 +361,7 @@ local spec = {
     -- Proc flash on empowered buttons.
     flash = {
         ArcaneMissiles = OR(preset("clearcastingUp"), preset("overpoweredMissilesUp")),
-        ArcaneBarrage  = OR(preset("arcaneSoulUp"), preset("barrageProc")),
+        ArcaneBarrage  = OR(preset("arcaneSoulUp"), preset("salvoMax"), preset("barrageProc")),
         ArcaneBlast    = preset("prismaticBoltUp"),
     },
 
@@ -277,8 +369,11 @@ local spec = {
     -- Debug & Rotation Debug metadata (see Debug.lua).
     --------------------------------------------------------------------------------
     debug = {
-        { label = "Arcane Charges",        kind = "resource" },
-        { label = "Arcane Salvo",          kind = "buff", spell = ID_ARCANE_SALVO },
+        { label = "Arcane Salvo (pred)",   kind = "predStacks", spell = ID_ARCANE_SALVO },
+        { label = "Arcane Barrage glow",   kind = "glow",       spell = ID_ARCANE_BARRAGE },
+        { label = "Touch of the Magi CD",  kind = "cdRemain",   spell = ID_TOTM },
+        { label = "Arcane Surge CD",       kind = "cdRemain",   spell = ID_ARCANE_SURGE },
+        { label = "Arcane Salvo",          kind = "buff",       spell = ID_ARCANE_SALVO },
         { label = "Clearcasting",          kind = "buff", spell = ID_CLEARCASTING },
         { label = "Overpowered Missiles",  kind = "buff", spell = ID_OVERPOWERED_MISS },
         { label = "Arcane Soul",           kind = "buff", spell = ID_ARCANE_SOUL },
@@ -291,6 +386,7 @@ local spec = {
 
     rotationDebug = {
         { label = "Arcane Charges",        kind = "resource" },
+        { label = "Mana audio band",       kind = "resourceLines" },
         { label = "Arcane Missiles glow",  kind = "glow", spell = ID_ARCANE_MISSILES },
         { label = "Arcane Salvo",          kind = "buff", spell = ID_ARCANE_SALVO },
         { label = "Clearcasting",          kind = "buff", spell = ID_CLEARCASTING },
