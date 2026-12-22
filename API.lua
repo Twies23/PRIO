@@ -577,6 +577,16 @@ function API.Haste()
     return 0
 end
 
+-- Total members in the player's group (1 when solo, 2 in a Delve w/ companion,
+-- 5 in a dungeon/M+, 6-40 in a raid). GetNumGroupMembers is non-secret in combat.
+function API.GroupSize()
+    if GetNumGroupMembers then
+        local ok, n = pcall(GetNumGroupMembers)
+        if ok and type(n) == "number" and not IsSecret(n) and n > 0 then return n end
+    end
+    return 1
+end
+
 -- Player power as a clean PERCENT (0-100), even when the raw amount is secret. WoW's
 -- UnitPowerPercent with the ScaleTo100 curve is the sanctioned "show a percentage, not
 -- the number" path (EllesmereUI uses it unguarded for its bar text), so unlike

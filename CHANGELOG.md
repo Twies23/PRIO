@@ -1,5 +1,16 @@
 # PRIO Changelog
 
+## 1.7.0
+**New spec: Discipline Priest (Oracle), PRIO's first healer.**
+- **Oracle core loop & Atonement backbone:** Maintains Shadow Word: Pain (pandemic), casts Power Infusion, Mind Blast, and Penance on cooldown, fires **Void Shield** automatically when **Master the Darkness** (Apex) is active (without overwriting Void Shield with unprocced Power Word: Shield in M+), dumps Power Word: Radiance at max charges in 5-man groups, executes with Shadow Word: Death (<20% glow), weaves Power Word: Shield with Weal and Woe in Raid (`6+` players), and fills with Smite. Reactive spot healing (Shadow Mend) and major cooldown triggers stay in your hands.
+- **Built-in Evangelism & Ultimate Penitence Ramp sequences:** Pressing **Evangelism** kicks off the Evangelism Ramp (`Radiance` → 2nd `Radiance` in Raid → `Power Infusion` if ready → `Mind Blast` → `Penance` → `Void Shield`). Pressing **Ultimate Penitence** kicks off the UP Ramp (`Void Shield / PW:S` → `Penance` → `PW:S` → `Penance`).
+- **Pre-combat & Setup:** Power Word: Fortitude pre-combat reminder, optional Mana Audio Assist (`Every 20%`), and Cooldown Manager tracking checklist for Shadow Word: Pain, Power of the Dark Side, Weal and Woe, Archangel, and Master the Darkness.
+
+**Group Size, Opener & Strict Sequence upgrades (all specs)**
+- **New `Group size >= / <=` conditions:** Available under **Other** in `/prio options` (`1` solo, `2` Delve, `5` M+, `6+` Raid) so rules and sequence steps can adapt cleanly between solo, dungeons, and raids.
+- **Seamless post-opener & post-sequence look-ahead:** As an Opener or Strict Sequence nears its final 1–2 steps, the remaining queue slots now fill automatically from your normal priority list (with the final steps folded into the simulation) instead of going blank.
+- **Strict Sequence polish & fixes:** Fixed a bug where editing a priority list dropped built-in Strict Sequence entries to `nil`, fixed clicking **Edit steps** on built-in sequences, added cast-in-flight preview (with cancel revert) to Strict Sequences, and added named labels and spell icons for built-in sequences in `/prio options`.
+
 ## 1.6.1
 **Arcane Mage (Sunfury) accuracy & rotation upgrades**
 - **Anchored Arcane Salvo tracking:** Tracks your Arcane Salvo stacks across casts (Expanded Mind, Focusing Crystal, Overpowered Missiles, Polished Focus, Spellfire Salvo 20/25 cap, and Memory of Al'ar +5 during Arcane Soul), snapping to max when Arcane Barrage glows or Intuition procs and to 0 when spent — so the queue lines up Barrage ahead of time.

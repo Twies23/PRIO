@@ -11,6 +11,12 @@ PRIO.Changelog = Changelog
 
 -- Newest first. { version, { line, line, ... } }
 local ENTRIES = {
+    { "1.7.0", {
+        "New spec: Discipline Priest (Oracle), PRIO's first healer! Drives the 12.1 Oracle damage/Atonement loop (SW:P, Power Infusion, Mind Blast, Penance, Master the Darkness -> Void Shield, 5-man Radiance max-charge dump, SW:D execute, Raid-only Weal and Woe PW:S, Smite filler) while leaving reactive spot heals and CD triggers to you.",
+        "Discipline Ramps: built-in Evangelism Ramp (1x Radiance in M+, 2x in Raid -> PI -> Mind Blast -> Penance -> Void Shield) and Ultimate Penitence Ramp (Void Shield -> Penance -> PW:S -> Penance) Strict Sequences trigger automatically when you press those CDs.",
+        "New Group size >= / <= conditions (under Other in /prio options) so priority rows and sequence steps can adapt between solo, Delves, 5-man M+, and Raid.",
+        "Opener & Strict Sequence upgrades (all specs): finishing an Opener or Strict Sequence now seamlessly tail-fills the remaining queue slots from your normal priority; Strict Sequences advance while casting (and revert on cancel), show their own names/icons in /prio options, and no longer flip to nil when editing a priority list.",
+    } },
     { "1.6.1", {
         "Arcane Mage: anchored Arcane Salvo stack tracking (Expanded Mind, Focusing Crystal, Overpowered Missiles, Polished Focus, Spellfire Salvo 20/25 cap, Barrage glow anchor) and Arcane Soul look-ahead prediction when Arcane Phoenix expires.",
         "Arcane Mage: updated to the exact 12.1 Sunfury priority & opener (Surge -> Missiles -> Barrage -> TotM), added Touch of the Magi / Arcane Surge sync (holds TotM if Surge is <15s away), 2-charge Arcane Orb tracking, and optional Mana Audio Assist (Every 20%) conservation.",

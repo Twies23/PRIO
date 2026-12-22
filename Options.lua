@@ -272,7 +272,9 @@ local function EnsureCustom(spec, mode, variant)
         local source = (variant and cp[spec.key][mode]) or BuiltInList(spec, mode, variant)
         for i, e in ipairs(source or {}) do
             copy[i] = {
-                spell    = (type(e.spell) == "number") and e.spell or spec.spells[e.spell],
+                spell    = e.spell and ((type(e.spell) == "number") and e.spell or spec.spells[e.spell]) or nil,
+                sequence = e.sequence or nil,
+                action   = e.action or nil,
                 cond     = Cond.Copy(e.cond),
                 ignoreCD = e.ignoreCD or nil,
                 off      = e.off or nil,
@@ -483,10 +485,11 @@ function Pages.rotation()
             local nsteps = seq and #seq.steps or 0
             local ic = row:CreateTexture(nil, "ARTWORK")
             ic:SetSize(28, 28); ic:SetPoint("LEFT", 44, 0)
-            ic:SetTexture("Interface\\Icons\\spell_shadow_soulgem"); ic:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+            local seqTex = (seq and seq.icon and PRIO.API.SpellTexture(seq.icon)) or "Interface\\Icons\\spell_shadow_soulgem"
+            ic:SetTexture(seqTex); ic:SetTexCoord(0.1, 0.9, 0.1, 0.9)
             ic:SetDesaturated(e.off and true or false)
             local nm = UI.Font(row, 13, e.off and C.faint or C.head)
-            nm:SetPoint("LEFT", ic, "RIGHT", 10, 6); nm:SetText("Strict Sequence")
+            nm:SetPoint("LEFT", ic, "RIGHT", 10, 6); nm:SetText((seq and seq.label) or "Strict Sequence")
             local pid = UI.Font(row, 10, C.faint); pid:SetPoint("LEFT", ic, "RIGHT", 10, -8)
             pid:SetText(nsteps .. (nsteps == 1 and " step" or " steps"))
 
@@ -859,7 +862,24 @@ end
 
 local seqEditor
 function Options:OpenSequenceEditor(spec, id)
-    local seq = EnsureCustomSequences(spec)[id]
+    local store = EnsureCustomSequences(spec)
+    local seq = store[id]
+    if not seq and spec and spec.sequences and spec.sequences[id] then
+        local src = spec.sequences[id]
+        local steps = {}
+        for i, st in ipairs(src.steps or {}) do
+            steps[i] = { spell = st.spell, cond = Cond.Copy(st.cond) }
+        end
+        seq = {
+            label      = src.label,
+            icon       = src.icon,
+            start      = type(src.start) == "table" and Cond.Copy(src.start) or nil,
+            stop       = type(src.stop)  == "table" and Cond.Copy(src.stop)  or nil,
+            deviations = src.deviations,
+            steps      = steps,
+        }
+        store[id] = seq
+    end
     if not seq then return end
     if not seqEditor then
         seqEditor = UI.Window("PRIOSeqEditor", 384, 360, "Strict Sequence", "\226\128\148")

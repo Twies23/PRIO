@@ -117,6 +117,8 @@ Cond.types = {
     { value = "enemiesMin",  text = "Enemies \226\137\165",   needsValue = true, min = 1, max = 10, def = 2 },
     { value = "enemiesMax",  text = "Enemies \226\137\164",   needsValue = true, min = 1, max = 10, def = 1 },
     { value = "enemiesEq",   text = "Enemies =",   needsValue = true, min = 1, max = 10, def = 1 },
+    { value = "groupSizeMin", text = "Group size \226\137\165", needsValue = true, min = 1, max = 40, def = 5 },
+    { value = "groupSizeMax", text = "Group size \226\137\164", needsValue = true, min = 1, max = 40, def = 5 },
     { value = "energyNearCap",    text = "Energy near cap",     tag = "energy" },
     { value = "energyNotNearCap", text = "Energy not near cap", tag = "energy" },
     { value = "energyPctMin", text = "Energy % \226\137\165", needsValue = true, min = 0, max = 100, def = 80, tag = "energy" },
@@ -238,7 +240,7 @@ local MENU_GROUPS = {
         "moteUp", "moteDown", "skStacks" } },
     { "Health & damage taken", { "healthPulse", "lowHealth", "hsLostMin", "hsLostMax" } },
     { "Enemies", { "enemiesMin", "enemiesMax", "enemiesEq" } },
-    { "Other", { "stealthed", "notStealthed", "petMissing", "petDead", "petActive", "talentYes", "talentNo" } },
+    { "Other", { "groupSizeMin", "groupSizeMax", "stealthed", "notStealthed", "petMissing", "petDead", "petActive", "talentYes", "talentNo" } },
 }
 function Cond.TypesMenu(specArg, cur)
     local hide = (specArg and specArg.condHide) or {}
@@ -434,6 +436,8 @@ function Cond.ClauseLabel(cl, selfSid)
     elseif t == "enemiesMin" then return "\226\137\165 " .. (cl.v or 1) .. " enemies"
     elseif t == "enemiesMax" then return "\226\137\164 " .. (cl.v or 1) .. " enemies"
     elseif t == "enemiesEq" then return "= " .. (cl.v or 1) .. " enemies"
+    elseif t == "groupSizeMin" then return "group \226\137\165 " .. (cl.v or 1)
+    elseif t == "groupSizeMax" then return "group \226\137\164 " .. (cl.v or 1)
     elseif t == "oppStacksMin" then return "Opportunity \226\137\165 " .. (cl.v or 0)
     elseif t == "oppStacksMax" then return "Opportunity \226\137\164 " .. (cl.v or 0)
     elseif t == "oppStacksEq" then return "Opportunity = " .. (cl.v or 0)
@@ -949,6 +953,8 @@ local function EvalClause(cl, S, selfSid)
     elseif t == "enemiesMin" then return (S.enemies or 1) >= (cl.v or 1)
     elseif t == "enemiesMax" then return (S.enemies or 1) <= (cl.v or 1)
     elseif t == "enemiesEq"  then return (S.enemies or 1) == (cl.v or 1)
+    elseif t == "groupSizeMin" then return (API.GroupSize and API.GroupSize() or 1) >= (cl.v or 1)
+    elseif t == "groupSizeMax" then return (API.GroupSize and API.GroupSize() or 1) <= (cl.v or 1)
     -- Inferred predicted flags (e.g. Outlaw's rtbStage2 from combo-point observation).
     -- false = proven low; true = proven high; nil = unknown (both read as "not that").
     elseif t == "predFalse" then return (S.predFlags and S.predFlags[cl.key]) == false
@@ -2581,7 +2587,24 @@ end
 
 -- Build the primary + queue from the sequence starting at `index`.
 function Engine:SeqBuild(seq, index, S, want)
-    local picks, i = {}, index
+    local startIdx = index
+    -- Advance displayed step while the current step is in flight (reverts if cancelled).
+    if PRIO.db.advanceWhileCasting ~= false then
+        local castKey = self:InFlightCast()
+        if castKey then
+            local ci, _, stepKey = self:SeqStep(seq, S, startIdx)
+            if ci and stepKey == castKey then
+                if self:SeqStep(seq, S, ci + 1) then
+                    startIdx = ci + 1
+                else
+                    -- Last step is in flight: keep P.seq alive (for cancel-revert)
+                    -- and let Evaluate() fill the strip from post-sequence priority.
+                    return { inFlightLast = true }
+                end
+            end
+        end
+    end
+    local picks, i = {}, startIdx
     for _ = 1, want do
         local ni, sid = self:SeqStep(seq, S, i)
         if not ni then break end
@@ -2591,6 +2614,7 @@ function Engine:SeqBuild(seq, index, S, want)
     if #picks == 0 then return nil end
     return {
         title = (spec.label or "") .. "  \194\183  Sequence",
+        picks = picks,
         primary = picks[1], queue = { unpack(picks, 2) },
         debug = { mode = "sequence", enemies = API.EnemyCount(), primary = picks[1].name },
     }
@@ -3244,7 +3268,9 @@ function Engine:Evaluate()
     if not spec then return nil end
 
     -- Opener: play the hardcoded sequence until it completes, times out, or the
-    -- player deviates.
+    -- player deviates. When fewer than `want` steps remain, keep them as a prefix
+    -- so the normal priority walk below fills the remaining queue slots seamlessly.
+    local prefix = nil
     if self.openerActive and InCombatLockdown() then
         -- In combat, a stalled opener aborts after 15s. Out of combat we hold it (pre-pull).
         if GetTime() - (self.openerStart or 0) > 15 then self.openerActive = false end
@@ -3254,30 +3280,35 @@ function Engine:Evaluate()
     if self.openerActive and openerSeq then
         local want2 = 1 + (PRIO.db.numQueue or 3)
         local startIdx = self.openerIndex
+        local advancedInFlight = false
         -- Advance the displayed opener step while the current step is in flight;
         -- if the player cancels the cast, InFlightCast() clears and it reverts cleanly.
         if PRIO.db.advanceWhileCasting ~= false then
             local castKey = self:InFlightCast()
             if castKey and castKey == openerSeq[startIdx] then
                 startIdx = startIdx + 1
+                advancedInFlight = true
             end
         end
-        local picks, n = {}, 0
+        local opPicks, n = {}, 0
         for i = startIdx, #openerSeq do
             if n >= want2 then break end
             local sid = spec.spells[openerSeq[i]]
             -- Only show steps that are known AND currently castable.
-            if sid and API.IsKnown(sid) and API.IsReady(sid) then n = n + 1; picks[n] = Entry(sid) end
+            if sid and API.IsKnown(sid) and API.IsReady(sid) then n = n + 1; opPicks[n] = Entry(sid) end
         end
-        if n > 0 then
+        if n >= want2 then
             return {
                 specLabel = spec.label or "", modeLabel = "Opener", isOpener = true,
-                title = (spec.label or "") .. "  ·  Opener",
-                primary = picks[1], queue = { unpack(picks, 2) },
-                debug = { mode = "opener", enemies = API.EnemyCount(), primary = picks[1].name },
+                title = (spec.label or "") .. "  \194\183  Opener",
+                primary = opPicks[1], queue = { unpack(opPicks, 2) },
+                debug = { mode = "opener", enemies = API.EnemyCount(), primary = opPicks[1].name },
             }
+        elseif n > 0 then
+            prefix = { picks = opPicks, modeLabel = "Opener", isOpener = true, debugMode = "opener" }
+        elseif not advancedInFlight then
+            self.openerActive = false
         end
-        self.openerActive = false
     end
 
     local enemies = API.EnemyCount()
@@ -3314,8 +3345,17 @@ function Engine:Evaluate()
 
     -- Sequence follower: if a listed sequence is active or its start trigger fires, it
     -- drives the rotation (strict fixed order) until its stop trigger / completion.
-    local seqPick = self:SequenceDrive(list, S, want)
-    if seqPick then return seqPick end
+    -- When fewer than `want` steps remain, keep them as a prefix so the priority walk
+    -- fills the tail slots with what comes right after the sequence finishes.
+    if not prefix then
+        local seqPick = self:SequenceDrive(list, S, want)
+        if seqPick and not seqPick.inFlightLast then
+            if seqPick.picks and #seqPick.picks >= want then return seqPick end
+            if seqPick.picks and #seqPick.picks > 0 then
+                prefix = { picks = seqPick.picks, modeLabel = "Sequence", debugMode = "sequence" }
+            end
+        end
+    end
 
     -- Simple, predictable model: walk the list top-to-bottom, take the first entry
     -- that evaluates true as the pick, then EXCLUDE that row and walk again for the
@@ -3610,23 +3650,54 @@ function Engine:Evaluate()
         return { sid = sid, i = i, rep = rep, maxC = maxC }
     end
 
-    -- Boss-plan injection: a triggered, castable cooldown claims the PRIMARY slot; the
-    -- normal walk then fills the rest (managed cooldowns still suppressed). Unlike the
-    -- opener it doesn't take over the whole strip. On-cooldown drift -> not injected here
-    -- (Resolve already gates on ready) and it stays suppressed, so the rotation flows.
+    -- Opener / Sequence tail-fill: seed picks[1..k] with the remaining fixed steps
+    -- and fold their effects/cooldowns/charges into `sim`, so slots k+1..want show
+    -- what comes next in the normal priority once the opener or sequence completes.
     local startSlot, bossPlanActive = 1, false
-    local injectSid = S.bossInject
-    if injectSid and API.IsKnown(injectSid) and API.IsReady(injectSid) and API.IsUsable(injectSid) then
-        local e = Entry(injectSid); e.bossPlan = true
-        picks[1] = e
-        local ik = idToKey[injectSid]
-        if ik then
-            ApplyEffects(sim, ik, S); ApplyResourceDelta(sim, ik, injectSid, S); ApplyEnergy(sim, ik); ApplyRunes(sim, ik)
-            AdvanceClock(sim)
-            sim.lastCastKey, sim.lastCastID = ik, injectSid
+    if prefix then
+        for _, pe in ipairs(prefix.picks) do
+            picks[#picks + 1] = pe
+            local psid = pe.id
+            local pk = psid and idToKey[psid]
+            if pk then
+                ApplyEffects(sim, pk, S)
+                ApplyResourceDelta(sim, pk, psid, S)
+                ApplyEnergy(sim, pk)
+                ApplyRunes(sim, pk)
+                AdvanceClock(sim)
+                AdvanceHS(pk)
+                sim.lastCastKey, sim.lastCastID = pk, psid
+                simCastKeys[pk] = true
+            end
+            if psid then
+                simPickedSids[psid] = true
+                local rep, maxC = Repeatable(ReadSid(psid))
+                if maxC then
+                    usedCharges[psid] = (usedCharges[psid] or 0) + 1
+                elseif not rep then
+                    usedSpell[psid] = true
+                end
+            end
         end
-        usedSpell[injectSid] = true
-        startSlot, bossPlanActive = 2, true
+        startSlot = #picks + 1
+    else
+        -- Boss-plan injection: a triggered, castable cooldown claims the PRIMARY slot; the
+        -- normal walk then fills the rest (managed cooldowns still suppressed). Unlike the
+        -- opener it doesn't take over the whole strip. On-cooldown drift -> not injected here
+        -- (Resolve already gates on ready) and it stays suppressed, so the rotation flows.
+        local injectSid = S.bossInject
+        if injectSid and API.IsKnown(injectSid) and API.IsReady(injectSid) and API.IsUsable(injectSid) then
+            local e = Entry(injectSid); e.bossPlan = true
+            picks[1] = e
+            local ik = idToKey[injectSid]
+            if ik then
+                ApplyEffects(sim, ik, S); ApplyResourceDelta(sim, ik, injectSid, S); ApplyEnergy(sim, ik); ApplyRunes(sim, ik)
+                AdvanceClock(sim)
+                sim.lastCastKey, sim.lastCastID = ik, injectSid
+            end
+            usedSpell[injectSid] = true
+            startSlot, bossPlanActive = 2, true
+        end
     end
 
     for slot = startSlot, want do
@@ -3847,17 +3918,20 @@ function Engine:Evaluate()
         end
     end
 
-    local modeLabel = bossPlanActive and "Boss plan" or (MODE_LABEL[mode] or mode)
+    local modeLabel = (prefix and prefix.modeLabel)
+        or (bossPlanActive and "Boss plan")
+        or (MODE_LABEL[mode] or mode)
     return {
         specLabel = spec.label or "",
         modeLabel = modeLabel,
+        isOpener  = (prefix and prefix.isOpener) or nil,
         bossPlan  = bossPlanActive or nil,
         title     = (spec.label or "") .. "  \194\183  " .. modeLabel,
         primary   = picks[1],
         queue     = { unpack(picks, 2) },
         alerts    = alerts,
         debug     = {
-            mode        = mode,
+            mode        = (prefix and prefix.debugMode) or mode,
             enemies     = enemies,
             maelstrom   = S.maelstrom,
             maelstromMax = S.maelstromMax,

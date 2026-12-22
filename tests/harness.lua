@@ -20,6 +20,7 @@ function H.reset()
         specID = 269,
         now = 1000,
         enemies = 1,
+        groupSize = 1,
         haste = 0,
         power = { [12] = 3, [3] = nil },      -- Chi readable (3), Energy secret (nil)
         powerMax = { [12] = 6, [3] = 150 },
@@ -92,6 +93,7 @@ PRIO.API = API
 function API.SafeNum(v) return tonumber(v) end
 function API.GetSpecID() return S.specID end
 function API.EnemyCount() return S.enemies end
+function API.GroupSize() return S.groupSize or 1 end
 function API.Haste() return S.haste end
 function API.Power(pt) return S.power[pt] end
 function API.PowerMax(pt) return S.powerMax[pt] end
@@ -197,6 +199,7 @@ load("Spec_Subtlety.lua")
 load("Spec_Blood.lua")
 load("Spec_Shadow.lua")
 load("Spec_Arcane.lua")
+load("Spec_Discipline.lua")
 
 PRIO.Engine:OnSpecChanged()
 H.spec = PRIO.specs[269]
