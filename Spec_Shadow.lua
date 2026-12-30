@@ -64,6 +64,7 @@ local ID_INSIDIOUSIRE   = 373213   -- Insidious Ire (TrackedBuff #373212 linked=
 local ID_SCREAMS        = 393919   -- Screams of the Void (TrackedBuff #375767 linked=393919)
 local ID_ENTROPIC_RIFT  = 450193   -- Entropic Rift (Voidweaver, TrackedBar #450193)
 local ID_VOIDHEART      = 449887   -- Voidheart (Voidweaver, TrackedBuff #449880 linked=449887)
+local ID_VOIDTEAR       = 1329141  -- Void Tear (12.2 4pc debuff, 3s, +6% dmg; TrackedBuff #1329141 linked=1329209)
 
 -- Passive talents checked for look-ahead / duration prediction.
 local ID_DISTORTED_REAL = 409044   -- Distorted Reality: doubles SW:M duration (6s -> 12s)
@@ -241,6 +242,7 @@ local spec = {
         CrushingVoid      = ID_CRUSHINGVOID,
         InsidiousIre      = ID_INSIDIOUSIRE,
         ScreamsOfTheVoid  = ID_SCREAMS,
+        VoidTear          = ID_VOIDTEAR,
         PowerInfusion     = ID_PI,
         Shadowform        = ID_SHADOWFORM,
     },
@@ -259,6 +261,8 @@ local spec = {
           clause = buffUp(ID_ENTROPIC_RIFT) },
         { key = "resonantUp", label = "Resonant Energy active",
           clause = buffUp(ID_RESONANT) },
+        { key = "voidTearUp", label = "Void Tear active (4pc)",
+          clause = buffUp(ID_VOIDTEAR) },
     },
 
     setup = {
@@ -278,6 +282,8 @@ local spec = {
           hint = "Optional (Archon): track Resonant Energy if you want to gate Void Volley dumps on it in your custom list." },
         { kind = "trackedAura", label = "Voidheart tracked", spell = ID_VOIDHEART, optional = true,
           hint = "Optional (Voidweaver): track Voidheart in Tracked Buffs if you want to reference it in custom conditions." },
+        { kind = "trackedAura", label = "Void Tear tracked (4pc)", spell = ID_VOIDTEAR, optional = true,
+          hint = "Optional (12.2 4-piece): track Void Tear in Tracked Buffs / Bars so PRIO can read the 3s +6% damage debuff." },
         { kind = "pandemic", label = "Vampiric Touch pandemic alert", spell = ID_VT,
           hint = "Optional: enable Pandemic Time alerts on your DoTs in Edit Mode -> Cooldown Manager for no-clip refreshes." },
     },
@@ -371,6 +377,7 @@ local spec = {
         },
         ShadowWordPain    = { spell = ID_SWP, base = 16 },
         VoidTorrent       = { spell = ID_ENTROPIC_RIFT, base = 8 },
+        MindBlast         = { spell = ID_VOIDTEAR, base = 3 },
     },
 
     -- Look-ahead aura transitions (Misery grants SW:P in look-ahead on VT / Tentacle Slam).
@@ -381,6 +388,7 @@ local spec = {
         ShadowWordMadness = { grant = { ID_SWM } },
         Voidform          = { grant = { ID_VOIDFORM_BUFF } },
         VoidTorrent       = { grant = { ID_ENTROPIC_RIFT } },
+        MindBlast         = { grant = { ID_VOIDTEAR } },
         MindFlayInsanity  = { consume = { ID_MFI_BUFF } },
     },
 
@@ -392,6 +400,7 @@ local spec = {
         ShadowWordMadness = { aura = ID_SWM, dur = 4 },
         Voidform          = { aura = ID_VOIDFORM_BUFF, dur = 15 },
         VoidTorrent       = { aura = ID_ENTROPIC_RIFT, dur = 8 },
+        MindBlast         = { aura = ID_VOIDTEAR, dur = 1.5 },
     },
 
     -- Proc flash on empowered / execute icons.
@@ -416,6 +425,7 @@ local spec = {
         { label = "Voidheart",            kind = "buff",     spell = ID_VOIDHEART },
         { label = "Mind Flay: Insanity",  kind = "buff",     spell = ID_MFI_BUFF },
         { label = "Resonant Energy",      kind = "buff",     spell = ID_RESONANT },
+        { label = "Void Tear (4pc)",      kind = "buff",     spell = ID_VOIDTEAR },
         { label = "Mind Blast charges",   kind = "charges",  key = "MindBlast" },
         { label = "Tentacle Slam charges",kind = "charges",  key = "TentacleSlam" },
     },
@@ -434,6 +444,7 @@ local spec = {
         { label = "Entropic Rift",              kind = "buff",    spell = ID_ENTROPIC_RIFT },
         { label = "Voidheart",                  kind = "buff",    spell = ID_VOIDHEART },
         { label = "Resonant Energy",            kind = "buff",    spell = ID_RESONANT },
+        { label = "Void Tear (4pc)",            kind = "buff",    spell = ID_VOIDTEAR },
     },
 }
 

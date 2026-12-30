@@ -21,6 +21,10 @@ local ID_LAVASURGE   = 77762    -- Lava Surge BUFF aura (77756 is the passive/pr
 local ID_VOLTAIC     = 470057   -- Voltaic Blaze (talent gate; shares an override with Flame Shock)
 local ID_OVERCHARGE  = 1300222  -- Overcharge! (12.1 4-set): next Earth Shock / Elemental Blast /
                                 -- Earthquake costs no Maelstrom. TrackedBuff in the Cooldown Manager.
+local ID_VOIDSURGE   = 1326728  -- Void Surge (12.2 2-set): replaces Lava Surge; next 2 Lava Bursts
+                                -- are instant + call Void Meteor. TrackedBuff #1326728 linked=1327461.
+local ID_ELEVOID     = 1326788  -- Elemental Void (12.2 4-set): Void Meteors grant +2% damage for 6s
+                                -- (overlapping). TrackedBuff #1326788 linked=1327477.
 
 -- Condition helpers (keep the all-inclusive list readable).
 local function AND(...) return { op = "and", clauses = { ... } } end
@@ -55,6 +59,10 @@ local spec = {
           hint = "Track Lava Surge so instant Lava Burst procs are detected." },
         { kind = "trackedAura", label = "Overcharge! tracked", spell = ID_OVERCHARGE, optional = true,
           hint = "4-set only: track Overcharge! (Tracked Buffs). Your next Earth Shock / Elemental Blast / Earthquake is free -- PRIO stops holding it for Maelstrom and flashes it." },
+        { kind = "trackedAura", label = "Void Surge tracked (12.2 2pc)", spell = ID_VOIDSURGE, optional = true,
+          hint = "12.2 2-set: replaces Lava Surge. Track Void Surge in Tracked Buffs so PRIO detects instant Lava Burst procs." },
+        { kind = "trackedAura", label = "Elemental Void tracked (12.2 4pc)", spell = ID_ELEVOID, optional = true,
+          hint = "12.2 4-set: track Elemental Void in Tracked Buffs so PRIO can read the Void Meteor damage buff." },
         { kind = "pandemic", label = "Flame Shock pandemic alert", spell = 470411,
           hint = "Optional: enable the Pandemic Time alert on Flame Shock (Edit Mode -> Cooldown Manager) for no-clip refresh timing. Turns green once detected in combat." },
     },
@@ -100,11 +108,16 @@ local spec = {
         AscendanceBuff = 1219480,
         Stormkeeper    = 191634,
         Overcharge     = ID_OVERCHARGE,
+        VoidSurge      = ID_VOIDSURGE,
+        ElementalVoid  = ID_ELEVOID,
     },
 
     -- Named editor conditions.
     condPresets = {
-        { key = "overcharge", label = "Overcharge! up (free spender)", clause = buffUp(ID_OVERCHARGE) },
+        { key = "overcharge",      label = "Overcharge! up (free spender)",   clause = buffUp(ID_OVERCHARGE) },
+        { key = "voidSurge",       label = "Void Surge up (12.2 2pc)",        clause = buffUp(ID_VOIDSURGE) },
+        { key = "lavaOrVoidSurge", label = "Lava Surge or Void Surge up",     clause = OR(buffUp(ID_LAVASURGE), buffUp(ID_VOIDSURGE)) },
+        { key = "elementalVoid",   label = "Elemental Void up (12.2 4pc)",    clause = buffUp(ID_ELEVOID) },
     },
 
     -- Which spells appear in the "Add ability" picker (spec.spells order is
@@ -123,14 +136,14 @@ local spec = {
     -- a charge granted when resetAura procs (Lava Surge). Clamped by the readable
     -- castable state (not castable -> 0, castable -> >=1).
     chargeTrack = {
-        LavaBurst = { max = 3, recharge = 8, resetAura = ID_LAVASURGE },
+        LavaBurst = { max = 3, recharge = 8, resetAura = { ID_LAVASURGE, ID_VOIDSURGE } },
     },
 
     -- Proc flash: when a cast is empowered/instant right now, its icon flashes.
     -- Conditions use the same declarative form (read live off the Cooldown Viewer
     -- / predicted state).
     flash = {
-        LavaBurst      = { type = "buffActive", spell = ID_LAVASURGE },  -- Lava Surge -> instant
+        LavaBurst      = OR(buffUp(ID_LAVASURGE), buffUp(ID_VOIDSURGE)), -- Lava/Void Surge -> instant
         LightningBolt  = { type = "skStacks", v = 1 },                   -- Stormkeeper stack -> instant
         ChainLightning = { type = "skStacks", v = 1 },
         -- Overcharge! (4-set) -> the next spender is free.
@@ -248,6 +261,8 @@ local spec = {
         { label = "Lava Surge",             kind = "buff", spell = ID_LAVASURGE },
         { label = "Purging Flames",         kind = "buff", spell = ID_PURGING },
         { label = "Overcharge! (4-set)",    kind = "buff", spell = ID_OVERCHARGE },
+        { label = "Void Surge (12.2 2pc)",  kind = "buff", spell = ID_VOIDSURGE },
+        { label = "Elemental Void (4pc)",   kind = "buff", spell = ID_ELEVOID },
     },
     economy = {
         gen   = { "Lightning Bolt", "Chain Lightning", "Lava Burst", "Tempest" },

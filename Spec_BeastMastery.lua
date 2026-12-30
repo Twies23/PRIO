@@ -64,10 +64,11 @@ local ID_HUNTERSMARK  = 257284
 local ID_FRENZY      = 272790     -- PET buff -> UNTRACKABLE (see header). Documented only.
 local ID_BEASTCLEAVE = 115939     -- Beast Cleave (verified from the live Cooldown Viewer TrackedBar, 2026-08-31)
 local ID_COBRAFANG   = 1299389    -- PLAYER buff, stacks to 4 -> spend with Cobra Shot (4-SET tier bonus)
-local ID_NATURESALLY = 1273145    -- Nature's Ally BUFF (empowers next Kill Command) -- unverified until the user has the talent
+local ID_NATURESALLY = 1276720    -- Nature's Ally BUFF (CDM #1273126 linked=1276720; empowers next Kill Command)
 local ID_NATURESALLY_TALENT = 1273126  -- Nature's Ally TALENT node (verified in-game 2026-08-31) -- for talent checks
 local ID_HOWL        = 471876     -- Howl of the Pack Leader (ready = next KC summons a Beast)
-local ID_WITHERING   = 471877     -- Withering Fire (Dark Ranger) -- UNVERIFIED, set via /prio spells
+local ID_WITHERING   = 466991     -- Withering Fire (Dark Ranger; TrackedBar #466990 linked=466991)
+local ID_VOIDCLAWS   = 1326577    -- Void Claws (12.2 2pc/4pc; TrackedBar #1326577 linked=1327219; 8s KC +30%/Void Nova, 4pc KC -50% CD/Focus)
 
 -- Talents / passives (registered for talent gates, cooldown math, and /prio spells).
 -- Verified from in-game tooltips 2026-08-30.
@@ -258,6 +259,7 @@ local spec = {
         { key = "witheringFire", label = "Withering Fire up",    clause = buffUp(ID_WITHERING) },
         { key = "deathblow",    label = "Deathblow (Black Arrow)", clause = glow(ID_BLACKARROW) },
         { key = "markMissing",  label = "Hunter's Mark missing",  clause = debuffDown(ID_HUNTERSMARK) },
+        { key = "voidClaws",    label = "Void Claws up (12.2 2pc)", clause = buffUp(ID_VOIDCLAWS) },
     },
 
     -- Relevant buffs (selectable in the condition editor regardless of build). Frenzy is
@@ -270,6 +272,7 @@ local spec = {
         Howl         = ID_HOWL,
         BestialWrath = ID_BESTIALWRATH,
         WitheringFire = ID_WITHERING,
+        VoidClaws    = ID_VOIDCLAWS,
         HuntersMark  = ID_HUNTERSMARK,
     },
 
@@ -296,7 +299,9 @@ local spec = {
         { kind = "trackedAura", label = "Bestial Wrath tracked", spell = ID_BESTIALWRATH, optional = true,
           hint = "Track Bestial Wrath so 'during Bestial Wrath' reads (Killer Cobra line)." },
         { kind = "trackedAura", label = "Withering Fire tracked (Dark Ranger)", spell = ID_WITHERING, optional = true,
-          hint = "Dark Ranger only: track Withering Fire for the triple-damage Black Arrow lines. The ID is a best guess -- confirm it with /prio spells." },
+          hint = "Dark Ranger only: track Withering Fire (Tracked Bars) for the triple-damage Black Arrow lines." },
+        { kind = "trackedAura", label = "Void Claws tracked (12.2 2pc/4pc)", spell = ID_VOIDCLAWS, optional = true,
+          hint = "12.2 2-set/4-set: track Void Claws (Tracked Bars) for the 8s Kill Command Void Nova + 4pc -50% CD/Focus window." },
         { kind = "info", label = "Frenzy (pet buff)",
           hint = "Frenzy lives on your pet, so the Cooldown Manager (player auras only) can't track it. PRIO keeps it up indirectly by pressing Barbed Shot before it caps 2 charges -- no tracking needed." },
         { kind = "info", label = "Focus",
@@ -386,7 +391,7 @@ local spec = {
     fillers = { [ID_COBRASHOT] = true },   -- Cobra Shot is the no-cooldown Focus dump
 
     flash = {
-        KillCommand = { type = "glowing",   spell = ID_KILLCOMMAND },   -- Howl ready (empowered KC)
+        KillCommand = OR(glow(ID_KILLCOMMAND), buffUp(ID_VOIDCLAWS)),   -- Howl ready or 12.2 Void Claws
         KillShot    = { type = "cdReady",   spell = ID_KILLSHOT },      -- execute window opened
         BlackArrow  = { type = "glowing",   spell = ID_BLACKARROW },    -- Deathblow proc (Dark Ranger)
     },
@@ -407,6 +412,7 @@ local spec = {
         { label = "Cobra Fang",              kind = "buff",     spell = ID_COBRAFANG },
         { label = "Nature's Ally",           kind = "buff",     spell = ID_NATURESALLY },
         { label = "Beast Cleave",            kind = "buff",     spell = ID_BEASTCLEAVE },
+        { label = "Void Claws (12.2 2pc)",   kind = "buff",     spell = ID_VOIDCLAWS },
         { label = "Bestial Wrath (CD left)", kind = "cdRemain", spell = ID_BESTIALWRATH },
     },
     economy = {
@@ -432,6 +438,7 @@ local spec = {
             { label = "Howl (ready?)",          spell = ID_HOWL },
             { label = "Bestial Wrath (active)", spell = ID_BESTIALWRATH },
             { label = "Withering Fire (DR)",    spell = ID_WITHERING },
+            { label = "Void Claws (12.2 2pc)",  spell = ID_VOIDCLAWS },
             { label = "Hunter's Mark (target)", spell = ID_HUNTERSMARK },
         },
         glows = {

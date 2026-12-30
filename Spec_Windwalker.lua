@@ -29,7 +29,7 @@ local CHI = (Enum and Enum.PowerType and Enum.PowerType.Chi) or 12
 local ID_HEARTJADE   = 443294   -- Heart of the Jade Serpent (from WDP / Strike / Conduit)
 local ID_ZENITH      = 1249625  -- Zenith window
 local ID_UNBROKEN    = 1297033  -- Unbroken Rhythm (UnitAuraID confirmed in-game 2026-09-15; 1296624 was never tracked -> every Unbroken line was dead)
-local ID_COMBOBREAK  = 137284   -- Combo Breaker (free Blackout Kick)
+local ID_COMBOBREAK  = 137384   -- Combo Breaker (free Blackout Kick; CDM #137384 linked=116768)
 local ID_DANCECHIJI  = 325202   -- Dance of Chi-Ji (free Spinning Crane Kick)
 local ID_RUSHINGWIND = 1250554  -- "Rushing Wind Kick available!" proc buff
 local ID_BOKPROC     = 116768   -- "Blackout Kick!" (free/empowered Blackout Kick proc)

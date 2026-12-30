@@ -46,6 +46,7 @@ local ID_TOTM_DEBUFF       = 210824   -- Touch of the Magi debuff (TrackedBuff #
 local ID_PRISMATIC_BOLT    = 1295942  -- Prismatic Bolt! (TrackedBuff #1295923 linked=1295942)
 local ID_ARCANE_SOUL       = 451038   -- Arcane Soul (TrackedBar #451038)
 local ID_ARCANE_SURGE_BUFF = 365362   -- Arcane Surge buff (TrackedBar #365350 linked=365362)
+local ID_VOID_FOCUS        = 1322837  -- Void Focus (12.2 4pc: 5 charges on max Salvo consume, +2% crit/+2% Barrage per stack; linked=1328201)
 
 -- Verified passive talent IDs (from in-game tooltips) modifying Arcane Salvo & Arcane Soul.
 local ID_SPELLFIRE_SALVO   = 1260616  -- Spellfire Salvo: Arcane Salvo max 20 -> 25
@@ -176,6 +177,7 @@ local spec = {
         PrismaticBolt         = ID_PRISMATIC_BOLT,
         ArcaneSoul            = ID_ARCANE_SOUL,
         ArcaneSurge           = ID_ARCANE_SURGE_BUFF,
+        VoidFocus             = ID_VOID_FOCUS,
         ArcaneIntellect       = ID_ARCANE_INTELLECT,
     },
 
@@ -201,6 +203,8 @@ local spec = {
           clause = buffUp(ID_TOTM_DEBUFF) },
         { key = "surgeUp", label = "Arcane Surge active",
           clause = buffUp(ID_ARCANE_SURGE_BUFF) },
+        { key = "voidFocusUp", label = "Void Focus active (12.2 4pc)",
+          clause = buffUp(ID_VOID_FOCUS) },
     },
 
     setup = {
@@ -220,6 +224,8 @@ local spec = {
           hint = "Apex (81+): track Prismatic Bolt in Tracked Buffs so PRIO immediately fires the Arcane Blast override." },
         { kind = "trackedAura", label = "Touch of the Magi tracked", spell = ID_TOTM_DEBUFF, optional = true,
           hint = "Optional: track Touch of the Magi in Tracked Buffs for burst-window conditions." },
+        { kind = "trackedAura", label = "Void Focus tracked (12.2 4pc)", spell = ID_VOID_FOCUS, optional = true,
+          hint = "12.2 4-set: track Void Focus in Tracked Buffs so PRIO can read the +2% crit / +2% Barrage damage stacks." },
         { kind = "audioLine", label = "Audio Assist: Say Your Mana (Every 20%)", power = MANA, target = 20, optional = true,
           hint = "Optional (leveling / Mana conserve): enable Options -> Accessibility -> Audio Assist -> Say Your Mana: Every 20% (volume 0 is fine), or run /prio audiosetup 20." },
     },
@@ -382,6 +388,7 @@ local spec = {
         { label = "Prismatic Bolt",        kind = "buff", spell = ID_PRISMATIC_BOLT },
         { label = "Touch of the Magi",     kind = "buff", spell = ID_TOTM_DEBUFF },
         { label = "Arcane Surge",          kind = "buff", spell = ID_ARCANE_SURGE_BUFF },
+        { label = "Void Focus (12.2 4pc)", kind = "buff", spell = ID_VOID_FOCUS },
     },
 
     rotationDebug = {
@@ -397,6 +404,7 @@ local spec = {
         { label = "Prismatic Bolt",        kind = "buff", spell = ID_PRISMATIC_BOLT },
         { label = "Touch of the Magi",     kind = "buff", spell = ID_TOTM_DEBUFF },
         { label = "Arcane Surge",          kind = "buff", spell = ID_ARCANE_SURGE_BUFF },
+        { label = "Void Focus (12.2 4pc)", kind = "buff", spell = ID_VOID_FOCUS },
     },
 }
 

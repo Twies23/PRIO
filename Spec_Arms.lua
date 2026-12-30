@@ -38,6 +38,8 @@ local ID_REND         = 772      -- Rend debuff (on target)
 local ID_DEMOLISH     = 436358   -- Demolish (Colossus capstone -- hero signature)
 local ID_BLADESTORM   = 227847   -- Bladestorm (Slayer weave gate)
 local ID_BLADESTORM_BUFF = 446035 -- Slayer Bladestorm aura (and its real cast id)
+local ID_VOIDINFUSION = 1325659  -- Void Infusion (12.2 2pc self buff, 10s from Colossus Smash; linked=1325860)
+local ID_VOIDBURN     = 1325676  -- Void Burn (12.2 2pc/4pc target debuff, 6s, stacks 3/5; linked=1325861)
 
 local function AND(...) return { op = "and", clauses = { ... } } end
 local function OR(...)  return { op = "or",  clauses = { ... } } end
@@ -278,6 +280,8 @@ local spec = {
         { key = "collateral3",  label = "Collateral Damage (3)", clause = glowing(845) },
         { key = "execPrec2",    label = "Exec. Precision (2)",   clause = predMin(ID_EXECPREC, 2) },
         { key = "execRange",    label = "In execute range",      clause = { type = "inExecuteRange" } },
+        { key = "voidInfusion", label = "Void Infusion (12.2 2pc)", clause = buffUp(ID_VOIDINFUSION) },
+        { key = "voidBurn",     label = "Void Burn up (12.2 2pc)",  clause = buffUp(ID_VOIDBURN) },
     },
 
     -- Relevant buffs/debuffs (selectable in the condition editor regardless of build).
@@ -289,6 +293,8 @@ local spec = {
         ImminentDemise = ID_IMMINENT,
         ColossusSmash = ID_COLOSSUS_DBF,
         SweepingStrikes = ID_SWEEPING,
+        VoidInfusion  = ID_VOIDINFUSION,
+        VoidBurn      = ID_VOIDBURN,
     },
 
     -- First-time setup checklist (Setup.lua adds the global nameplate check). Only the
@@ -301,6 +307,10 @@ local spec = {
           hint = "Track Rend (target debuff) in your Cooldown Manager so PRIO can tell when it's missing or about to fall off." },
         { kind = "trackedAura", label = "Colossus Smash tracked", spell = ID_COLOSSUS_DBF,
           hint = "Track Colossus Smash in your Cooldown Manager so PRIO can see its debuff window (drives the Bladestorm / Demolish timing)." },
+        { kind = "trackedAura", label = "Void Infusion tracked (12.2 2pc)", spell = ID_VOIDINFUSION, optional = true,
+          hint = "12.2 2-set: track Void Infusion (10s self buff from Colossus Smash) if you want to gate rules on it." },
+        { kind = "trackedAura", label = "Void Burn tracked (12.2 2pc)", spell = ID_VOIDBURN, optional = true,
+          hint = "12.2 2-set/4-set: track Void Burn (target debuff) if you want to gate rules on it." },
         { kind = "pandemic", label = "Rend pandemic alert", spell = ID_REND,
           hint = "Optional: enable the Pandemic Time alert on Rend (Edit Mode -> Cooldown Manager) so it refreshes exactly in its no-clip window." },
         { kind = "info", label = "Sudden Death / Imminent Demise / Collateral Damage",
@@ -362,10 +372,10 @@ local spec = {
         Execute = { type = "buffActive", spell = ID_SUDDENDEATH },
     },
 
-    -- Colossus Smash / Warbreaker apply the Colossus Smash debuff (look-ahead).
+    -- Colossus Smash / Warbreaker apply the Colossus Smash debuff (and 12.2 2pc Void Infusion).
     spellEffects = {
-        ColossusSmash = { grant = { ID_COLOSSUS_DBF } },
-        Warbreaker    = { grant = { ID_COLOSSUS_DBF } },
+        ColossusSmash = { grant = { ID_COLOSSUS_DBF, ID_VOIDINFUSION } },
+        Warbreaker    = { grant = { ID_COLOSSUS_DBF, ID_VOIDINFUSION } },
     },
 
     maelstromMax = 100,   -- Rage cap (generic "resource" fields)
@@ -385,6 +395,8 @@ local spec = {
         { label = "Imminent Demise stacks", kind = "stacks", spell = ID_IMMINENT },
         { label = "Colossus Smash (t)",   kind = "buff",  spell = ID_COLOSSUS_DBF },
         { label = "Sweeping Strikes",     kind = "buff",  spell = ID_SWEEPING },
+        { label = "Void Infusion (2pc)",  kind = "buff",  spell = ID_VOIDINFUSION },
+        { label = "Void Burn (target)",   kind = "buff",  spell = ID_VOIDBURN },
     },
     economy = {
         gen   = { "Auto-attack", "Mortal Strike", "Skullsplitter", "Overpower" },
@@ -406,6 +418,8 @@ local spec = {
             { label = "Sudden Death",           spell = ID_SUDDENDEATH },
             { label = "Imminent Demise",        spell = ID_IMMINENT },
             { label = "Executioner's Precision", spell = ID_EXECPREC_AURA },
+            { label = "Void Infusion (2pc)",     spell = ID_VOIDINFUSION },
+            { label = "Void Burn (target)",      spell = ID_VOIDBURN },
         },
         -- Predicted counters (advanced by our casts; no readable aura count).
         predStacks = {

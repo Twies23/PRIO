@@ -1635,9 +1635,17 @@ function Engine:UpdateCharges(now)
                     c.cur = c.cur + 1
                     c.rechargeEnd = (c.cur < cap) and (c.rechargeEnd + EffRecharge(cfg, c)) or 0
                 end
-                -- resetAura (Lava Surge) rising edge -> a full charge back.
+                -- resetAura (Lava Surge / Void Surge) rising edge -> a full charge back.
+                -- Accepts either a single spellID or a list of spellIDs.
                 if cfg.resetAura then
-                    local up = API.IsAuraActive(cfg.resetAura) == true
+                    local up = false
+                    if type(cfg.resetAura) == "table" then
+                        for _, aid in ipairs(cfg.resetAura) do
+                            if API.IsAuraActive(aid) == true then up = true; break end
+                        end
+                    else
+                        up = API.IsAuraActive(cfg.resetAura) == true
+                    end
                     if up and not c.resetPrev then
                         c.cur = math.min(cap, c.cur + 1)
                         c.rechargeEnd = (c.cur < cap) and (now + EffRecharge(cfg, c)) or 0

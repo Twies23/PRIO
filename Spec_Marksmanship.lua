@@ -56,6 +56,8 @@ local ID_BULLSEYE    = 204089    -- Bullseye (Trueshot-hold stacks)
 local ID_LOCKLOAD    = 194595    -- Lock and Load (instant Aimed Shot proc)
 local ID_UNSTABLE    = 473520    -- Unstable Trigger (bar) -- enables the Explosive Shot recast
 local ID_BULLETSTORM = 389019    -- Bulletstorm (bar) -- Aimed Shot stacking buff
+local ID_DEATHBLOW   = 343248    -- Deathblow (CDM #343248 linked=378770; guaranteed by 12.2 4pc Void Shot)
+local ID_SHADOWHUNTER = 1326250  -- Shadow Hunter (12.2 2pc: 4s +30% Aimed/Rapid Fire CD recovery; linked=1327255)
 -- Not present at low level / without the talent (kept for reference, not tracked):
 -- Streamline 260242, Lunar Storm (Sentinel proc), Master Marksman 260309.
 
@@ -197,6 +199,8 @@ local spec = {
         { key = "chakramGlow",  label = "Chakram glowing (raw)", clause = OR(glow(ID_MOONCHAKRAM), glow(ID_TRUESHOT)) },
         { key = "hmarkDown",    label = "Hunter's Mark missing (target)", clause = hmarkDown() },
         { key = "hmarkUp",      label = "Hunter's Mark on target",        clause = hmarkUp() },
+        { key = "deathblowUp",  label = "Deathblow active (Kill Shot proc)", clause = OR(buffUp(ID_DEATHBLOW), glow(ID_KILLSHOT)) },
+        { key = "shadowHunter", label = "Shadow Hunter up (12.2 2pc)",    clause = buffUp(ID_SHADOWHUNTER) },
     },
 
     -- Action nodes: spell-less priority instructions the strip shows on a condition (always
@@ -207,6 +211,7 @@ local spec = {
 
     -- Keybind aliases: an override spell has no bind of its own -- Moonlight Chakram is cast
     -- on the Trueshot key, so show Trueshot's keybind for it.
+    overrideDisplay = true,
     keybindAlias = { [ID_MOONCHAKRAM] = ID_TRUESHOT },
 
     -- Variant split: Sentinel (default) / Dark Ranger, auto-selected from Black Arrow.
@@ -229,6 +234,8 @@ local spec = {
         LockAndLoad   = ID_LOCKLOAD,
         UnstableTrigger = ID_UNSTABLE,
         Bulletstorm   = ID_BULLETSTORM,
+        Deathblow     = ID_DEATHBLOW,
+        ShadowHunter  = ID_SHADOWHUNTER,
         HuntersMark   = ID_HUNTERSMARK,
     },
 
@@ -247,6 +254,10 @@ local spec = {
           hint = "Track Bullseye so the 'hold Trueshot for 30 stacks' logic reads. Verify the ID with /prio tracked." },
         { kind = "trackedAura", label = "Hunter's Mark tracked", spell = ID_HUNTERSMARK,
           hint = "Track Hunter's Mark so PRIO reapplies the 3% damage-taken debuff on a target that's missing it." },
+        { kind = "trackedAura", label = "Deathblow tracked", spell = ID_DEATHBLOW, optional = true,
+          hint = "Track Deathblow in Tracked Buffs (guaranteed by 12.2 4pc Void Shot; PRIO also reads the Kill Shot glow)." },
+        { kind = "trackedAura", label = "Shadow Hunter tracked (12.2 2pc)", spell = ID_SHADOWHUNTER, optional = true,
+          hint = "12.2 2-set: track Shadow Hunter (4s Aimed Shot / Rapid Fire CD recovery buff from Void Shot)." },
         { kind = "info", label = "Focus",
           hint = "Focus is secret in combat -- PRIO doesn't read the number. Spenders show, dimmed while the game's insufficient-power flag says you can't afford them yet." },
         { kind = "info", label = "Pet",
@@ -360,6 +371,8 @@ local spec = {
         { label = "Explosive Shot (CD)",   kind = "cdRemain", spell = ID_EXPLOSIVE },
         { label = "Trueshot (dur left)",   kind = "auraRemain", spell = ID_TRUESHOT },
         { label = "Trueshot (CD left)",    kind = "cdRemain", spell = ID_TRUESHOT },
+        { label = "Deathblow",             kind = "buff", spell = ID_DEATHBLOW },
+        { label = "Shadow Hunter (2pc)",   kind = "buff", spell = ID_SHADOWHUNTER },
     },
     economy = {
         gen   = { "Steady Shot", "Auto-shot" },
@@ -383,6 +396,8 @@ local spec = {
             { label = "Bullseye",            spell = ID_BULLSEYE },
             { label = "Unstable Trigger",    spell = ID_UNSTABLE },
             { label = "Trueshot (active)",   spell = ID_TRUESHOT },
+            { label = "Deathblow",           spell = ID_DEATHBLOW },
+            { label = "Shadow Hunter (2pc)", spell = ID_SHADOWHUNTER },
             -- Hunter's Mark via the CDM buff frame (IsAuraActive -- clean, this is what the
             -- tooltip came from). Compare with the target-aura probe below: with a MARKED
             -- target both should read up; swap to an UNMARKED target and watch which clears.

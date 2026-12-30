@@ -57,6 +57,8 @@ local ID_HOW_CASTABLE     = 1241410   -- "Hammer of Wrath can be cast" -- READAB
 local ID_JUDGMENT         = 20271
 local ID_QUICKENEDINVOCATION = 379391 -- talent: Divine Toll cooldown -30s (the only talent that shifts these three CDs)
 local ID_EMPYREANLEGACY   = 387170    -- buff: during Avenging Wrath, next ST Holy Power spender auto-fires Divine Storm (+25%)
+local ID_CORRUPTED        = 1326256   -- Corrupted (12.2 2pc): +10% Haste for 12s (linked=1327279)
+local ID_CORRUPTED_EMP    = 1327275   -- Corrupted (Empowered) (12.2 4pc): last 5s, >=30s offensive CDs recharge 200% faster (linked=1327280)
 -- Reference only (passive auto-attack replacement, not pressed):
 -- local ID_CRUSADINGSTRIKES = 408385
 
@@ -147,6 +149,10 @@ local spec = {
         -- to prefer Final Verdict so the free Divine Storm isn't wasted.
         { key = "empyreanLegacy", label = "Empyrean Legacy (free Divine Storm armed)",
           clause = buffUp(ID_EMPYREANLEGACY) },
+        { key = "corrupted", label = "Corrupted up (12.2 2pc)",
+          clause = buffUp(ID_CORRUPTED) },
+        { key = "corruptedEmpowered", label = "Corrupted Empowered (12.2 4pc)",
+          clause = buffUp(ID_CORRUPTED_EMP) },
     },
 
     spells = {
@@ -167,6 +173,8 @@ local spec = {
         AvengingWrath    = ID_AVENGINGWRATH,
         HammerOfWrathReady = ID_HOW_CASTABLE,
         EmpyreanLegacy   = ID_EMPYREANLEGACY,
+        Corrupted        = ID_CORRUPTED,
+        CorruptedEmpowered = ID_CORRUPTED_EMP,
     },
 
     setup = {
@@ -182,6 +190,10 @@ local spec = {
           hint = "Track the \"Hammer of Wrath can be cast\" buff (1241410) so PRIO reads the Judgment->Hammer of Wrath window cleanly. Its charges are hasted and refill on Avenging Wrath, so PRIO doesn't predict the count -- it just uses the clean off-cooldown read. Falls back to the Avenging Wrath buff / usable flag if untracked." },
         { kind = "trackedAura", label = "Empyrean Legacy tracked", spell = ID_EMPYREANLEGACY, optional = true,
           hint = "Track Empyrean Legacy (387170) so the \"free Divine Storm armed\" condition reads. While it's up during Avenging Wrath, your next Final Verdict auto-casts Divine Storm (+25%) -- keep spending Final Verdict so it isn't wasted. Only relevant if you run the Empyrean Legacy talent." },
+        { kind = "trackedAura", label = "Corrupted tracked (12.2 2pc)", spell = ID_CORRUPTED, optional = true,
+          hint = "12.2 2-set: track Corrupted (+10% Haste for 12s) in Tracked Buffs." },
+        { kind = "trackedAura", label = "Corrupted (Empowered) tracked (12.2 4pc)", spell = ID_CORRUPTED_EMP, optional = true,
+          hint = "12.2 4-set: track Corrupted (Empowered) (last 5s, 200% faster recharge on >=30s offensive CDs) in Tracked Buffs." },
     },
 
     -- Opener (screenshot / log-validated): Blade of Justice -> Avenging Wrath (+ potion &
@@ -267,6 +279,8 @@ local spec = {
         { label = "Avenging Wrath",  kind = "buff", spell = ID_AVENGINGWRATH },
         { label = "Hammer of Wrath castable", kind = "buff", spell = ID_HOW_CASTABLE },
         { label = "Empyrean Legacy",  kind = "buff", spell = ID_EMPYREANLEGACY },
+        { label = "Corrupted (2pc)",  kind = "buff", spell = ID_CORRUPTED },
+        { label = "Corrupted Emp. (4pc)", kind = "buff", spell = ID_CORRUPTED_EMP },
         { label = "Avenging Wrath CD", kind = "cdRemain", spell = ID_AVENGINGWRATH },
         { label = "Execution Sentence CD", kind = "cdRemain", spell = ID_EXECUTIONSENTENCE },
         { label = "Wake of Ashes CD", kind = "cdRemain", spell = ID_WAKEOFASHES },
@@ -294,6 +308,8 @@ local spec = {
             { label = "Avenging Wrath", spell = ID_AVENGINGWRATH },
             { label = "Hammer of Wrath castable", spell = ID_HOW_CASTABLE },
             { label = "Empyrean Legacy (free DS armed)", spell = ID_EMPYREANLEGACY },
+            { label = "Corrupted (12.2 2pc)",            spell = ID_CORRUPTED },
+            { label = "Corrupted Empowered (12.2 4pc)",  spell = ID_CORRUPTED_EMP },
         },
         glows = {
             { label = "Divine Storm glow (Divine Arbiter)",  spell = ID_DIVINESTORM },

@@ -1,8 +1,8 @@
-## Interface: 120100
+## Interface: 120200
 ## Title: |cff0cd29fPRIO|r
 ## Notes: Configurable priority & queue helper. Shows what to press now and what's next.
 ## Author: You
-## Version: 1.7.0
+## Version: 1.8.0-ptr
 ## SavedVariables: PRIODB
 ## IconTexture: Interface\Icons\spell_shaman_stormkeeper
 
@@ -13,16 +13,20 @@ Spec_Elemental.lua
 Spec_Enhancement.lua
 Spec_Marksmanship.lua
 Spec_BeastMastery.lua
+Spec_Survival.lua
 Spec_Arms.lua
 Spec_Windwalker.lua
 Spec_Outlaw.lua
 Spec_Assassination.lua
 Spec_Subtlety.lua
 Spec_Devourer.lua
+Spec_Havoc.lua
 Spec_Retribution.lua
 Spec_Blood.lua
 Spec_Shadow.lua
 Spec_Arcane.lua
+Spec_Fire.lua
+Spec_Frost.lua
 Spec_Discipline.lua
 Encounter.lua
 UI.lua

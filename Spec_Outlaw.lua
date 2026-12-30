@@ -49,7 +49,8 @@ local ID_OPPORTUNITY = 279876  -- Opportunity (stacks: 3 / 6 gates)
 local ID_LOADEDDICE = 256171   -- Loaded Dice BUFF aura (256170 is the talent); verified in-game
 local ID_UNSEENBLADE = 441146  -- Trickster
 local ID_FLAWLESS   = 441326   -- Flawless Form BUFF aura (Trickster; 441321 is the talent), verified in-game
-local ID_FANGSTRIKE = 1301405  -- Fang Strike: 4pc tier buff -> next Dispatch is free/empowered
+local ID_FANGSTRIKE = 1301405  -- Fang Strike: 12.1 4pc tier buff -> next Dispatch is free/empowered
+local ID_VOIDINFUSION = 1325737 -- Void Infusion: 12.2 4pc tier buff (+8% melee dmg 6s, overlapping; linked=1327267)
 local ID_VANISH     = 1856
 local ID_AMBUSH     = 8676
 local ID_GHOSTLY    = 196937
@@ -255,6 +256,7 @@ local spec = {
         { key = "rtbGood",   label = "RtB good roll (2+)",     clause = AND(buffUp(ID_ROLLBONES), predStage2True()) },
         { key = "oppUp",     label = "Opportunity up (glow)",  clause = glow(ID_PISTOLSHOT) },
         { key = "fangStrike", label = "Fang Strike (4pc)",     clause = buffUp(ID_FANGSTRIKE) },
+        { key = "voidInfusion", label = "Void Infusion (12.2 4pc)", clause = buffUp(ID_VOIDINFUSION) },
     },
 
     auras = {
@@ -264,6 +266,7 @@ local spec = {
         AdrenalineRush = ID_ADRENALINE,
         BetweenTheEyes = ID_BTE,
         FangStrike     = ID_FANGSTRIKE,
+        VoidInfusion   = ID_VOIDINFUSION,
         RollTheBones   = ID_ROLLBONES,
         RtBOneOfAKind  = ID_RTB_S1,
         RtBDoubleTrouble = ID_RTB_S2,
@@ -288,6 +291,8 @@ local spec = {
           hint = "No tracking needed -- combo points are a discrete resource PRIO reads directly, so finisher / builder combo-point gates are exact." },
         { kind = "trackedAura", label = "Fang Strike tracked (4-set)", spell = ID_FANGSTRIKE, optional = true,
           hint = "Only if you have the 4-piece tier set: track Fang Strike so PRIO can suggest the free Dispatch while it's up. Harmless to skip if you don't have the set." },
+        { kind = "trackedAura", label = "Void Infusion tracked (12.2 4pc)", spell = ID_VOIDINFUSION, optional = true,
+          hint = "12.2 4-set: track Void Infusion in Tracked Buffs so PRIO can read the overlapping +8% melee damage buff from Void Bullets." },
     },
 
     spells = {
@@ -380,6 +385,7 @@ local spec = {
         { label = "Blade Flurry",        kind = "buff",  spell = ID_BLADEFLURRY },
         { label = "Adrenaline Rush",     kind = "buff",  spell = ID_ADRENALINE },
         { label = "Between the Eyes (t)", kind = "buff", spell = ID_BTE },
+        { label = "Void Infusion (4pc)",  kind = "buff", spell = ID_VOIDINFUSION },
     },
     economy = {
         gen   = { "Sinister Strike", "Pistol Shot", "Ambush" },
@@ -404,6 +410,7 @@ local spec = {
             { label = "Blade Flurry",            spell = ID_BLADEFLURRY },
             { label = "Adrenaline Rush",         spell = ID_ADRENALINE },
             { label = "Between the Eyes (dbf)",  spell = ID_BTE },
+            { label = "Void Infusion (4pc)",     spell = ID_VOIDINFUSION },
         },
         predStacks = {
             -- Tracked Opportunity charges (0/3/6 with Fan the Hammer): +proc on a detected

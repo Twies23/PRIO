@@ -208,7 +208,7 @@ end)
 test("look-ahead: Whirling Dragon Punch grants Dance of Chi-Ji / Blackout Kick! in the queue sim", function()
     local g = H.spec.spellEffects.WhirlingDragonPunch.grant
     local dance, combo = false, false
-    for _, a in ipairs(g) do if a == 325202 then dance = true end; if a == 137284 then combo = true end end
+    for _, a in ipairs(g) do if a == 325202 then dance = true end; if a == 137384 then combo = true end end
     truthy(dance and combo, "WDP look-ahead should assume its Dance / Combo Breaker procs")
 end)
 
@@ -230,7 +230,7 @@ test("conduit: Zenith at 2 charges is cast regardless of the Tigereye glow (0.10
 end)
 
 local SCK, BOK, DANCE_GLOW, BOK_GLOW = 101546, 100784, 101546, 100784
-local BOKPROC, COMBOBREAK, DANCEBUFF = 116768, 137284, 325202
+local BOKPROC, COMBOBREAK, DANCEBUFF = 116768, 137384, 325202
 
 -- Reach the aggressive proc lines (Conduit ST #8/#9) by suppressing everything above:
 -- Xuen ready (WDP/Strike hold), high Chi (Zenith Stomp off), Celestial not ready

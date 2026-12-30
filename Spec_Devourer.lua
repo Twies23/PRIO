@@ -71,7 +71,8 @@ local ID_VOIDSURGE       = 1246160   -- Void Ray-cycling proc
 -- lights up the Consume button (Devour in-form), so the default line detects it from the
 -- button GLOW -- but it's also registered as a tracked buff (auras.Soulburst) so you can
 -- pick "Has buff: Soulburst" in the condition editor / track it in the CDM.
-local ID_SOULBURST       = 1297432
+local ID_SOULBURST       = 1297433
+local ID_STARREMNANT     = 1334252   -- Star Remnant (12.2 4pc: stacked by Collapsing Star, spent by Consume out-of-meta; linked=1334825)
 local ID_SHATTEREDSOULS  = 1227619
 local ID_FEASTOFSOULS    = 1237270
 local ID_MOMENTOFCRAVING = 1238488   -- AoE Eradicate is gated on its refresh
@@ -340,7 +341,8 @@ local spec = {
         SoulCount         = ID_SOULCOUNT,       -- collected souls 0-50 (readable stack; outside form)
         VoidMetaForm      = ID_FORM,            -- transformed? (1217607)
         HungeringSlash    = ID_HUNGERING,       -- Voidblade-replacement window (CDM)
-        Soulburst         = ID_SOULBURST,       -- 2-set proc buff (selectable as "Has buff: Soulburst")
+        Soulburst         = ID_SOULBURST,       -- 12.1 2-set proc buff (CDM #1297433)
+        StarRemnant       = ID_STARREMNANT,     -- 12.2 4-set proc buff (CDM #1334252 linked=1334825)
         GroundSouls       = ID_GROUNDSOULS,     -- souls-on-ground boolean
         SoulImmolation    = ID_SOULIMMO,
         Voidstep          = ID_VOIDSTEP,
@@ -370,6 +372,7 @@ local spec = {
         { key = "mocExpiring",  label = "Moment of Craving expiring (\226\137\1642s)", clause = { type = "auraRemainMax", spell = ID_MOMENTOFCRAVING, v = 2 } },
         { key = "soulImmoDown", label = "Soul Immolation missing",   clause = buffDown(ID_SOULIMMO) },
         { key = "voidstep",     label = "Voidstep up (free VR)",     clause = buffUp(ID_VOIDSTEP) },
+        { key = "starRemnant",  label = "Star Remnant up (12.2 4pc)", clause = buffUp(ID_STARREMNANT) },
     },
 
     setup = {
@@ -387,6 +390,8 @@ local spec = {
           hint = "Track Hungering Slash (1239519) so PRIO sees the window where Voidblade is replaced by it (6s after The Hunt/Voidblade damage) and suggests it then." },
         { kind = "trackedAura", label = "Voidstep tracked", spell = ID_VOIDSTEP,
           hint = "Voidstep isn't in the default Cooldown Manager -- add it so the free Vengeful Retreat lines read. Without it those lines fail open (always shown)." },
+        { kind = "trackedAura", label = "Star Remnant tracked (12.2 4pc)", spell = ID_STARREMNANT, optional = true,
+          hint = "12.2 4-set: track Star Remnant in Tracked Buffs (stacked by Collapsing Star, spent by Consume after Void Metamorphosis)." },
         { kind = "info", label = "Fury",
           hint = "Fury is SECRET in combat -- PRIO can't read it, so Void Ray and other spenders fail open (shown even when you might be short). Exact Fury gating isn't possible on this spec." },
         { kind = "info", label = "Ground souls are ESTIMATED",
@@ -462,6 +467,7 @@ local spec = {
         { label = "Souls on ground?",          kind = "buff", spell = ID_GROUNDSOULS },
         { label = "Cull charges",              kind = "chargeClean", spell = ID_CULL },   -- count + at max / recharging
         { label = "Soul Immolation",           kind = "buff", spell = ID_SOULIMMO },
+        { label = "Star Remnant (12.2 4pc)",   kind = "buff", spell = ID_STARREMNANT },
     },
     economy = {
         gen   = { "Consume", "Devour (in-form)", "Soul collection" },
@@ -484,6 +490,7 @@ local spec = {
             { label = "Soul Immolation",           spell = ID_SOULIMMO },
             { label = "Voidstep",                  spell = ID_VOIDSTEP },
             { label = "Moment of Craving",         spell = ID_MOMENTOFCRAVING },
+            { label = "Star Remnant (12.2 4pc)",   spell = ID_STARREMNANT },
         },
         glows = {
             { label = "Consume (Soulburst)", spell = ID_CONSUME },   -- glow = empowered instant Consume

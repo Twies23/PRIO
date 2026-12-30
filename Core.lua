@@ -660,22 +660,26 @@ SlashCmdList.PRIO = function(msg)
                 known and "" or "|cffe0685a[UNKNOWN]|r",
                 tracked and "  |cff6fb3ff[tracked]|r" or ""))
         end
-    elseif msg == "tracked" or msg == "auras" then
+    elseif msg == "tracked" or msg == "trackedall" or msg == "auras" or msg == "aurasall" then
         -- The Cooldown Viewer is the runtime lookup for both cooldown AND aura IDs.
         -- TrackedBuff/TrackedBar categories are the buff/DoT (aura) spell IDs.
+        -- Pass "all" (/prio tracked all) to include unlearned/unequipped entries.
         local API = PRIO.API
         if not (C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCategorySet) then
             print("|cff0cd29fPRIO|r: Cooldown Viewer API unavailable.")
             return
         end
+        local allowUnlearned = (msg == "trackedall" or msg == "aurasall")
         local CATS = {
             [0] = "Essential", [1] = "Utility", [2] = "TrackedBuff", [3] = "TrackedBar",
             [4] = "GroupBuff", [5] = "SpecEssential", [6] = "SpecTracked",
             [7] = "EquipEssential", [8] = "EquipTracked",
         }
-        print("|cff0cd29fPRIO|r Cooldown Viewer contents (aura IDs live under TrackedBuff / TrackedBar):")
+        print("|cff0cd29fPRIO|r Cooldown Viewer contents"
+            .. (allowUnlearned and " (including unlearned)" or "")
+            .. " (aura IDs live under TrackedBuff / TrackedBar):")
         for cat = 0, 8 do
-            local ok, ids = pcall(C_CooldownViewer.GetCooldownViewerCategorySet, cat, false)
+            local ok, ids = pcall(C_CooldownViewer.GetCooldownViewerCategorySet, cat, allowUnlearned)
             if ok and type(ids) == "table" and #ids > 0 then
                 print("|cff6fb3ff" .. (CATS[cat] or ("cat " .. cat)) .. "|r:")
                 for _, cdID in ipairs(ids) do
