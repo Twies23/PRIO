@@ -1,5 +1,26 @@
 # PRIO Changelog
 
+## 1.8.0-beta.1
+**Patch 12.2 PTR beta — tier-set support across the roster + 4 newly scaffolded specs.**
+- **New spec scaffolds (both hero trees each, ready to tune in `/prio options`):**
+  - **Fire Mage** (Sunfury & Frostfire) — Hot Streak! / Heating Up separation, Combustion, Hyperthermia, Frostfire Empowerment, plus 12.2 **Void Corrosion** and **Void Empowerment**.
+  - **Frost Mage** (Spellslinger & Frostfire) — Brain Freeze, Fingers of Frost, Freezing / Shatter, Freezing Rain, Glacial Spike!, Comet Storm!, Splinterstorm, plus 12.2 **Thermal Void**.
+  - **Survival Hunter** (Pack Leader & Sentinel) — Raptor Strike / Raptor Swipe!, Tip of the Spear, Mongoose Fury, Takedown, Boomstick, Wildfire Bomb, pet checks, plus 12.2 **Twilight Rot**.
+  - **Havoc Demon Hunter** (Aldrachi Reaver & Fel-Scarred) — Metamorphosis / Annihilation / Death Sweep / Reaver's Glaive overrides, Inertia, Unbound Chaos, Thrill of the Fight, and Demonsurge.
+  - **Enhancement Shaman** (rebuilt with Stormbringer & Totemic hero trees) — fixed Doom Winds / Flame Shock / Primordial Storm IDs and added 12.2 **Elemental Infusion**.
+- **12.2 tier-set buffs & ID fixes across existing specs:**
+  - **Shadow Priest:** Added **Void Tear** (4pc 3s debuff) + Mind Blast look-ahead.
+  - **Elemental Shaman:** Added **Void Surge** (2pc Lava Surge replacement, including Lava Burst flash & charge-reset support) and **Elemental Void** (4pc).
+  - **Outlaw Rogue:** Added **Void Infusion** (4pc).
+  - **Arms Warrior:** Added **Void Infusion** and **Void Burn** (2pc/4pc).
+  - **Retribution Paladin:** Added **Corrupted** and **Corrupted (Empowered)** (2pc/4pc).
+  - **Arcane Mage:** Added **Void Focus** (4pc).
+  - **Marksmanship Hunter:** Added **Shadow Hunter** (2pc), **Deathblow** (4pc), and Void Shot override display.
+  - **Beast Mastery Hunter:** Added **Void Claws** (2pc/4pc) and fixed Nature's Ally & Withering Fire tracking IDs.
+  - **Devourer Demon Hunter:** Added **Star Remnant** (4pc) and fixed Soulburst tracking ID.
+  - **Windwalker Monk:** Fixed Combo Breaker tracking ID (`137384`).
+- **Tools:** Added `/prio tracked all` to inspect unlearned/unequipped Cooldown Manager entries.
+
 ## 1.7.0
 **New spec: Discipline Priest (Oracle), PRIO's first healer.**
 - **Oracle core loop & Atonement backbone:** Maintains Shadow Word: Pain (pandemic), casts Power Infusion, Mind Blast, and Penance on cooldown, fires **Void Shield** automatically when **Master the Darkness** (Apex) is active (without overwriting Void Shield with unprocced Power Word: Shield in M+), dumps Power Word: Radiance at max charges in 5-man groups, executes with Shadow Word: Death (<20% glow), weaves Power Word: Shield with Weal and Woe in Raid (`6+` players), and fills with Smite. Reactive spot healing (Shadow Mend) and major cooldown triggers stay in your hands.

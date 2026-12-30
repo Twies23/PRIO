@@ -11,6 +11,12 @@ PRIO.Changelog = Changelog
 
 -- Newest first. { version, { line, line, ... } }
 local ENTRIES = {
+    { "1.8.0-beta.1", {
+        "Patch 12.2 PTR beta: wired 12.2 tier-set buffs/debuffs across all existing specs (Shadow Void Tear, Elemental Void Surge & Elemental Void, Outlaw Void Infusion, Arms Void Infusion & Void Burn, Retribution Corrupted & Corrupted Empowered, Arcane Void Focus, Marksmanship Shadow Hunter & Deathblow + Void Shot override display, Beast Mastery Void Claws, Devourer Star Remnant).",
+        "New spec scaffolds (both hero trees each, ready to tune in /prio options): Fire Mage (Sunfury & Frostfire), Frost Mage (Spellslinger & Frostfire), Survival Hunter (Pack Leader & Sentinel), Havoc Demon Hunter (Aldrachi Reaver & Fel-Scarred), and rebuilt Enhancement Shaman (Stormbringer & Totemic + Elemental Infusion).",
+        "Tracking ID fixes: Beast Mastery Nature's Ally & Withering Fire, Windwalker Combo Breaker, Devourer Soulburst, and Enhancement Doom Winds / Flame Shock / Primordial Storm.",
+        "Added /prio tracked all to list unlearned/unequipped Cooldown Manager entries.",
+    } },
     { "1.7.0", {
         "New spec: Discipline Priest (Oracle), PRIO's first healer! Drives the 12.1 Oracle damage/Atonement loop (SW:P, Power Infusion, Mind Blast, Penance, Master the Darkness -> Void Shield, 5-man Radiance max-charge dump, SW:D execute, Raid-only Weal and Woe PW:S, Smite filler) while leaving reactive spot heals and CD triggers to you.",
         "Discipline Ramps: built-in Evangelism Ramp (1x Radiance in M+, 2x in Raid -> PI -> Mind Blast -> Penance -> Void Shield) and Ultimate Penitence Ramp (Void Shield -> Penance -> PW:S -> Penance) Strict Sequences trigger automatically when you press those CDs.",
